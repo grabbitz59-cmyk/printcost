@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    stl.js — разбор STL, геометрия, оценка массы, 3D-просмотр.
    Всё в браузере: ни сервера, ни библиотек.
    ============================================================ */
@@ -220,11 +220,36 @@
     var rect = this.canvas.getBoundingClientRect();
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
-    this.canvas.width = Math.round(w * this.dpr);
-    this.canvas.height = Math.round(h * this.dpr);
+
+    // canvas в скрытой вкладке измеряется как 0 — подхватим размеры позже
+    if (w <= 1 || h <= 1) {
+      this.pending = true;
+      return false;
+    }
+
+    this.pending = false;
+    if (this.canvas.width !== Math.round(w * this.dpr) ||
+        this.canvas.height !== Math.round(h * this.dpr)) {
+      this.canvas.width = Math.round(w * this.dpr);
+      this.canvas.height = Math.round(h * this.dpr);
+    }
     this.w = w;
     this.h = h;
     this.draw();
+    return true;
+  };
+
+  /* пересчитать размер, когда canvas станет видимым */
+  Renderer.prototype.ensureSize = function () {
+    if (this.pending || !this.w || !this.h) {
+      if (!this.resize()) {
+        var self = this;
+        requestAnimationFrame(function () {
+          if (self.resize()) self.draw();
+        });
+      }
+    }
+    return !!this.w && !!this.h;
   };
 
   Renderer.prototype.setGeometry = function (pos, count, geo) {
@@ -254,6 +279,7 @@
     this.center = geo.center;
     this.radius = Math.max(0.001, geo.radius);
     this.dirty = true;
+    this.ensureSize();
     this.draw();
   };
 
@@ -297,7 +323,7 @@
   Renderer.prototype._paint = function () {
     var ctx = this.ctx;
     var w = this.w, h = this.h;
-    if (!w || !h) return;
+    if (!w || !h || w <= 1 || h <= 1) return;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -732,7 +758,10 @@
     // canvas лежит в скрытой вкладке — пересчитываем размер при показе
     var obs = new MutationObserver(function () {
       var v = $("view-model");
-      if (v && !v.hidden) r.resize();
+      if (v && !v.hidden) {
+        r.resize();
+        r.draw();
+      }
     });
     var host = $("view-model");
     if (host) obs.observe(host, { attributes: true, attributeFilter: ["hidden"] });
