@@ -1,0 +1,864 @@
+/* ============================================================
+   app.js — состояние, расчёт, профили филамента, катушки, экспорт
+   ============================================================ */
+(function () {
+  "use strict";
+
+  /* ================= модели по умолчанию ================= */
+
+  // цены ориентировочные на конец 2026, пользователь правит под себя
+  var DEFAULT_MATERIALS = [
+    { id: "m1", name: "PLA «Galaxy Black»", type: "PLA", price: 850, spool: 1000, left: 780, color: "#2B2B2B", colorName: "чёрный" },
+    { id: "m2", name: "PLA белый матовый", type: "PLA", price: 820, spool: 1000, left: 1000, color: "#E8E8E2", colorName: "белый" },
+    { id: "m3", name: "PETG прозрачный", type: "PETG", price: 1050, spool: 1000, left: 640, color: "#BFD8E8", colorName: "прозрачный" },
+    { id: "m4", name: "ABS серый", type: "ABS", price: 1200, spool: 1000, left: 320, color: "#8A8D91", colorName: "серый" },
+    { id: "m5", name: "TPU чёрный", type: "TPU", price: 1800, spool: 500, left: 500, color: "#1C1C1C", colorName: "чёрный" }
+  ];
+
+  var DEFAULTS = {
+    hours: 3,
+    grams: 220,
+    qty: 1,
+    purge: 4,
+    elec: 5,
+    watts: 87,
+    printer: 30000,
+    life: 5000,
+    rate: 500,
+    prep: 0.5,
+    mach: 0,
+    defect: 5,
+    profit: 30,
+    activeMaterial: "m1"
+  };
+
+  var DEFAULT_DOC = {
+    title: "",
+    customer: "",
+    shop: "",
+    contact: "",
+    number: "",
+    valid: "",
+    notes: ""
+  };
+
+  var SEGMENTS = [
+    { key: "fil", name: "Филамент", color: "var(--c-fil)" },
+    { key: "kwh", name: "Электричество", color: "var(--c-el)" },
+    { key: "dep", name: "Износ", color: "var(--c-dep)" },
+    { key: "labor", name: "Ваш труд", color: "var(--c-lab)" },
+    { key: "mach", name: "Машинное время", color: "var(--c-mach)" },
+    { key: "defect", name: "Резерв на брак", color: "var(--c-def)" },
+    { key: "profit", name: "Наценка", color: "var(--c-prof)" }
+  ];
+
+  var KEY_STATE = "printcost.state.v3";
+  var KEY_MATS = "printcost.materials.v3";
+  var KEY_DOC = "printcost.doc.v3";
+
+  /* ================= состояние ================= */
+
+  var state = Object.assign({}, DEFAULTS);
+  var materials = [];
+  var doc = Object.assign({}, DEFAULT_DOC);
+  var view = "calc";
+
+  /* ================= утилиты ================= */
+
+  function $(id) { return document.getElementById(id); }
+  function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  var nf0 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+  var nf1 = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var nf2 = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function rub(v) { return (isFinite(v) ? nf0 : nf0).format(Math.round(v || 0)) + " ₽"; }
+  function rub2(v) { return nf2.format(v || 0) + " ₽"; }
+  function num(v) {
+    var n = parseFloat(String(v).replace(",", "."));
+    return isFinite(n) ? n : 0;
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function today() {
+    var d = new Date();
+    return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear();
+  }
+  function uid() {
+    return "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  /* ================= материалы ================= */
+
+  function activeMaterial() {
+    for (var i = 0; i < materials.length; i++) {
+      if (materials[i].id === state.activeMaterial) return materials[i];
+    }
+    return materials[0] || null;
+  }
+
+  function activePrice() {
+    var m = activeMaterial();
+    return m ? m.price : 850;
+  }
+
+  /* ================= расчёт ================= */
+
+  function compute() {
+    var s = state;
+    var hours = Math.max(0, s.hours);
+    var qty = Math.max(1, Math.floor(s.qty || 1));
+    var massTotal = Math.max(0, s.grams) * qty * (1 + Math.max(0, s.purge) / 100);
+
+    var fil = massTotal / 1000 * Math.max(0, activePrice());
+    var kwh = hours * Math.max(0, s.watts) / 1000 * Math.max(0, s.elec);
+    var dep = s.life > 0 ? hours * Math.max(0, s.printer) / Math.max(1, s.life) : 0;
+    var labor = Math.max(0, s.prep) * Math.max(0, s.rate);
+    var mach = hours * Math.max(0, s.mach);
+
+    var direct = fil + kwh + dep;
+    var subtotal = direct + labor + mach;
+    var defect = subtotal * Math.max(0, s.defect) / 100;
+    var profit = (subtotal + defect) * Math.max(0, s.profit) / 100;
+    var total = subtotal + defect + profit;
+
+    return {
+      hours: hours,
+      qty: qty,
+      massTotal: massTotal,
+      fil: fil, kwh: kwh, dep: dep, labor: labor, mach: mach,
+      direct: direct,
+      subtotal: subtotal,
+      defect: defect,
+      profit: profit,
+      total: total,
+      perPiece: total / qty,
+      self: direct,
+      friend: direct * (1 + Math.max(0, s.defect) / 100) * 1.3,
+      perHour: hours > 0 ? total / hours : 0,
+      perGram: massTotal > 0 ? total / massTotal : 0,
+      depPerHour: s.life > 0 ? Math.max(0, s.printer) / Math.max(1, s.life) : 0
+    };
+  }
+
+  /* ================= отрисовка калькулятора ================= */
+
+  var legendBuilt = false;
+
+  function renderCalc() {
+    var r = compute();
+    var total = r.total;
+
+    $("totalValue").textContent = nf0.format(Math.round(total));
+
+    if (r.qty > 1) {
+      $("totalSub").innerHTML = "за " + r.qty + " шт · <b>" + rub(r.perPiece) + "</b> за штуку";
+    } else {
+      $("totalSub").innerHTML = "<b>" + nf1.format(r.massTotal) + " г</b> филамента · <b>" +
+        nf1.format(r.hours) + " ч</b> печати";
+    }
+
+    if (!legendBuilt) {
+      var frag = document.createDocumentFragment();
+      SEGMENTS.forEach(function (seg) {
+        var li = document.createElement("li");
+        li.innerHTML = '<span class="dot" style="background:' + seg.color + '"></span>' +
+          '<span class="name">' + seg.name + '</span>' +
+          '<span class="val" data-val="' + seg.key + '"></span>' +
+          '<span class="pct" data-pct="' + seg.key + '"></span>';
+        frag.appendChild(li);
+      });
+      var tot = document.createElement("li");
+      tot.className = "is-total";
+      tot.innerHTML = '<span class="dot" style="background:transparent"></span>' +
+        '<span class="name">Итого</span>' +
+        '<span class="val" id="legendTotal"></span>' +
+        '<span class="pct">100%</span>';
+      frag.appendChild(tot);
+
+      $("legend").innerHTML = "";
+      $("legend").appendChild(frag);
+
+      $("bar").innerHTML = SEGMENTS.map(function (seg) {
+        return '<i data-bar="' + seg.key + '" style="background:' + seg.color + '"></i>';
+      }).join("");
+
+      legendBuilt = true;
+    }
+
+    var safe = total > 0 ? total : 1;
+    SEGMENTS.forEach(function (seg) {
+      var v = r[seg.key] || 0;
+      var p = v / safe * 100;
+      var valNode = $("legend").querySelector('[data-val="' + seg.key + '"]');
+      var pctNode = $("legend").querySelector('[data-pct="' + seg.key + '"]');
+      var barNode = $("bar").querySelector('[data-bar="' + seg.key + '"]');
+      if (valNode) valNode.textContent = rub2(v);
+      if (pctNode) pctNode.textContent = p < 0.05 && v > 0 ? "<0,1%" : nf1.format(p) + "%";
+      if (barNode) {
+        barNode.style.width = Math.max(0, p) + "%";
+        barNode.style.opacity = v <= 0 ? "0" : "1";
+      }
+    });
+
+    $("legendTotal").textContent = rub2(total);
+
+    $("pSelf").textContent = rub2(r.self);
+    $("pFriend").textContent = rub2(r.friend);
+    $("pSale").textContent = rub2(total);
+    $("mHour").textContent = rub(r.perHour);
+    $("mGram").textContent = rub2(r.perGram);
+
+    var mtv = $("mtValue"), mts = $("mtSale");
+    if (mtv) mtv.textContent = nf0.format(Math.round(total));
+    if (mts) mts.textContent = nf0.format(Math.round(total));
+
+    $("wearMeta").textContent = "износ " + rub2(r.depPerHour) + "/ч";
+    $("kwhMeta").textContent = r.kwh > 0 ? nf2.format(r.kwh) + " ₽ за печать" : "—";
+
+    // подсказка
+    var share = total > 0 ? r.kwh / total * 100 : 0;
+    var diff = r.hours * state.watts / 1000 * 15 - r.kwh;
+    var msg;
+    if (share <= 0) {
+      msg = "<b>Электричество не учтено</b> — проверьте мощность.";
+    } else if (share < 2) {
+      msg = "<b>Электричество — " + (share < 0.05 ? "<0,1" : nf1.format(share)) + "% цены.</b> Даже тариф 15 ₽/кВт·ч изменит итог на " + rub2(Math.max(0, diff)) + ".";
+    } else if (share < 10) {
+      msg = "<b>Электричество — " + nf1.format(share) + "%.</b> Заметно, но материал дороже.";
+    } else {
+      msg = "<b>Электричество — " + nf1.format(share) + "%.</b> Много для 3D-печати: проверьте мощность и время.";
+    }
+    $("insight").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>' + msg + "</span>";
+
+    renderMaterialBlock(r);
+  }
+
+  function renderMaterialBlock(r) {
+    var m = activeMaterial();
+    var host = $("matCurrent");
+    var spoolHost = $("spoolInfo");
+
+    if (!m) {
+      host.innerHTML = '<div class="mat__body"><div class="mat__name">Нет материала</div>' +
+        '<div class="mat__sub">Добавьте профиль на вкладке «Материалы»</div></div>';
+      spoolHost.innerHTML = "";
+      return;
+    }
+
+    host.innerHTML =
+      '<span class="mat__swatch" style="background:' + esc(m.color) + '"></span>' +
+      '<span class="mat__body">' +
+        '<span class="mat__name">' + esc(m.name) + '</span>' +
+        '<span class="mat__sub">' + esc(m.type) + ' · ' + nf0.format(m.price) + ' ₽/кг' +
+          (m.colorName ? " · " + esc(m.colorName) : "") + '</span>' +
+      '</span>' +
+      '<button class="btn btn--sm mat__change" type="button" data-goto="materials">Сменить</button>';
+
+    // катушка
+    var need = r.massTotal;
+    var left = Math.max(0, m.left);
+    var pctLeft = m.spool > 0 ? Math.min(100, left / m.spool * 100) : 0;
+    var enough = left >= need;
+
+    var barColor = pctLeft < 12 ? "var(--c-def)" : pctLeft < 35 ? "#FBBF24" : "var(--c-fil)";
+    var hint;
+    if (!enough) {
+      var missing = need - left;
+      hint = '<span class="bad">не хватает ' + nf0.format(Math.ceil(missing)) + ' г — докупите катушку</span>';
+    } else if (pctLeft < 15) {
+      hint = '<span class="warn">катушка почти пустая, хватит ещё на ' +
+        Math.max(0, Math.floor((left - need) / Math.max(1, need))) + ' таких деталей</span>';
+    } else {
+      hint = "хватит ещё на " + Math.max(0, Math.floor((left - need) / Math.max(0.1, need))) + " таких деталей";
+    }
+
+    spoolHost.innerHTML =
+      '<div class="spoolbar"><i style="width:' + pctLeft.toFixed(1) + '%;background:' + barColor + '"></i></div>' +
+      '<div class="spoolmeta">' +
+        '<span>остаток <b>' + nf0.format(left) + ' г</b> из ' + nf0.format(m.spool) + ' г</span>' +
+        '<span>нужно <b>' + nf0.format(Math.ceil(need)) + ' г</b></span>' +
+      '</div>' +
+      '<div class="spoolmeta" style="margin-top:4px"><span>' + hint + '</span></div>';
+  }
+
+  /* ================= синхронизация полей ================= */
+
+  var BINDINGS = [
+    ["f-hours", "hours"],
+    ["f-grams", "grams"],
+    ["f-qty", "qty"],
+    ["f-purge", "purge"],
+    ["f-elec", "elec"],
+    ["f-watts", "watts"],
+    ["f-printer", "printer"],
+    ["f-life", "life"],
+    ["f-rate", "rate"],
+    ["f-prep", "prep"],
+    ["f-mach", "mach"],
+    ["f-defect", "defect"],
+    ["f-profit", "profit"]
+  ];
+
+  function syncInputs() {
+    BINDINGS.forEach(function (pair) {
+      var input = $(pair[0]);
+      if (!input || document.activeElement === input) return;
+      input.value = state[pair[1]];
+    });
+    qsa("[data-watts]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(num(b.getAttribute("data-watts")) === state.watts));
+    });
+  }
+
+  function bindInputs() {
+    BINDINGS.forEach(function (pair) {
+      var input = $(pair[0]);
+      if (!input) return;
+      input.addEventListener("input", function () {
+        var key = pair[1];
+        var v = num(input.value);
+        if (key === "qty") v = Math.max(1, Math.floor(v || 1));
+        if (key === "life") v = Math.max(1, Math.round(v || 1));
+        state[key] = v;
+        save();
+        renderCalc();
+        schedulePreview();
+      });
+      input.addEventListener("blur", function () { input.value = state[key]; });
+    });
+
+    qsa("[data-watts]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.watts = num(btn.getAttribute("data-watts"));
+        save();
+        syncInputs();
+        renderCalc();
+        schedulePreview();
+      });
+    });
+  }
+
+  /* ================= вкладки ================= */
+
+  function setView(name) {
+    view = name;
+    document.body.setAttribute("data-view", name);
+    qsa(".view").forEach(function (v) { v.hidden = v.getAttribute("data-view") !== name; });
+    qsa(".tab").forEach(function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-view") === name)); });
+
+    if (name === "estimate") {
+      syncDocInputs();
+      renderPreview();
+    }
+    if (name === "materials") {
+      renderMaterials();
+    }
+    window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+    save();
+  }
+
+  function bindNav() {
+    qsa(".tab").forEach(function (t) {
+      t.addEventListener("click", function () { setView(t.getAttribute("data-view")); });
+    });
+    qsa("[data-goto]").forEach(function (n) {
+      n.addEventListener("click", function (e) {
+        e.preventDefault();
+        setView(n.getAttribute("data-goto"));
+      });
+    });
+  }
+
+  /* ================= материалы: список ================= */
+
+  function renderMaterials() {
+    var host = $("matsList");
+    var empty = $("matsEmpty");
+
+    if (!materials.length) {
+      host.innerHTML = "";
+      empty.hidden = false;
+      $("spoolsSummary").textContent = "";
+      return;
+    }
+    empty.hidden = true;
+
+    host.innerHTML = materials.map(function (m) {
+      var pct = m.spool > 0 ? Math.min(100, Math.max(0, m.left / m.spool * 100)) : 0;
+      var barColor = pct < 12 ? "var(--c-def)" : pct < 35 ? "#FBBF24" : "var(--c-fil)";
+      var isActive = m.id === state.activeMaterial;
+
+      return '<article class="matcard' + (isActive ? " is-active" : "") + '" data-id="' + m.id + '">' +
+        '<div class="matcard__top">' +
+          '<span class="matcard__swatch" style="background:' + esc(m.color) + '"></span>' +
+          '<span style="min-width:0;flex:1">' +
+            '<span class="matcard__title">' + esc(m.name) + '</span>' +
+            '<span class="matcard__type">' + esc(m.type) + (m.colorName ? " · " + esc(m.colorName) : "") + '</span>' +
+          '</span>' +
+          (isActive ? '<span class="badge">активен</span>' : "") +
+        '</div>' +
+
+        '<div class="matcard__nums">' +
+          '<span class="matcard__num">Цена<b>' + nf0.format(m.price) + ' ₽/кг</b></span>' +
+          '<span class="matcard__num">Остаток<b>' + nf0.format(m.left) + ' / ' + nf0.format(m.spool) + ' г</b></span>' +
+        '</div>' +
+
+        '<div class="spoolbar"><i style="width:' + pct.toFixed(1) + '%;background:' + barColor + '"></i></div>' +
+
+        '<div class="matcard__actions">' +
+          (isActive ? "" : '<button class="btn btn--sm" type="button" data-act="use">Использовать</button>') +
+          '<button class="btn btn--sm" type="button" data-act="left">−100 г</button>' +
+          '<button class="btn btn--sm" type="button" data-act="edit">Изменить</button>' +
+          '<button class="btn btn--sm btn--danger" type="button" data-act="del">Удалить</button>' +
+        '</div>' +
+      '</article>';
+    }).join("");
+
+    var totalLeft = materials.reduce(function (s, m) { return s + m.left; }, 0);
+    var totalAll = materials.reduce(function (s, m) { return s + m.spool; }, 0);
+    var value = materials.reduce(function (s, m) { return s + (m.left / 1000) * m.price; }, 0);
+
+    $("spoolsSummary").textContent = materials.length + " профилей · " +
+      nf0.format(totalLeft) + " из " + nf0.format(totalAll) + " г на руках · " +
+      nf0.format(value) + " ₽ в остатках";
+  }
+
+  function materialAction(id, act) {
+    var idx = materials.findIndex(function (m) { return m.id === id; });
+    if (idx < 0) return;
+    var m = materials[idx];
+
+    if (act === "use") {
+      state.activeMaterial = m.id;
+      save();
+      renderMaterials();
+      renderCalc();
+      schedulePreview();
+      toast("Активный материал: " + m.name);
+      return;
+    }
+
+    if (act === "left") {
+      m.left = Math.max(0, m.left - 100);
+      saveMats();
+      renderMaterials();
+      renderCalc();
+      schedulePreview();
+      if (m.id === state.activeMaterial) toast("Остаток: " + nf0.format(m.left) + " г");
+      return;
+    }
+
+    if (act === "edit") {
+      openMatDialog(m);
+      return;
+    }
+
+    if (act === "del") {
+      if (!window.confirm("Удалить профиль «" + m.name + "»?")) return;
+      materials.splice(idx, 1);
+      if (state.activeMaterial === id) {
+        state.activeMaterial = materials[0] ? materials[0].id : "";
+        save();
+      }
+      saveMats();
+      renderMaterials();
+      renderCalc();
+      schedulePreview();
+      toast("Профиль удалён");
+    }
+  }
+
+  /* ================= диалог материала ================= */
+
+  var editingId = null;
+
+  function openMatDialog(m) {
+    editingId = m ? m.id : null;
+    $("matDialogTitle").textContent = m ? "Изменить филамент" : "Новый филамент";
+    $("m-name").value = m ? m.name : "";
+    $("m-type").value = m ? m.type : "PLA";
+    $("m-price").value = m ? m.price : 850;
+    $("m-spool").value = m ? m.spool : 1000;
+    $("m-left").value = m ? m.left : 1000;
+    $("m-color").value = m ? m.color : "#10B981";
+    $("m-colorname").value = m ? (m.colorName || "") : "";
+    $("matDialog").showModal();
+  }
+
+  function saveMatFromDialog() {
+    var data = {
+      name: $("m-name").value.trim() || "Без названия",
+      type: $("m-type").value,
+      price: Math.max(0, num($("m-price").value)),
+      spool: Math.max(1, Math.round(num($("m-spool").value))),
+      left: Math.max(0, Math.round(num($("m-left").value))),
+      color: $("m-color").value,
+      colorName: $("m-colorname").value.trim()
+    };
+
+    if (editingId) {
+      var idx = materials.findIndex(function (m) { return m.id === editingId; });
+      if (idx >= 0) materials[idx] = Object.assign({}, materials[idx], data);
+    } else {
+      var m = Object.assign({ id: uid() }, data);
+      materials.push(m);
+      if (!state.activeMaterial) {
+        state.activeMaterial = m.id;
+        save();
+      }
+    }
+
+    saveMats();
+    $("matDialog").close();
+    renderMaterials();
+    renderCalc();
+    schedulePreview();
+    toast(editingId ? "Профиль обновлён" : "Профиль добавлен");
+    editingId = null;
+  }
+
+  /* ================= смета ================= */
+
+  var DOC_BINDINGS = [
+    ["e-title", "title"],
+    ["e-customer", "customer"],
+    ["e-shop", "shop"],
+    ["e-contact", "contact"],
+    ["e-number", "number"],
+    ["e-valid", "valid"],
+    ["e-notes", "notes"]
+  ];
+
+  function syncDocInputs() {
+    DOC_BINDINGS.forEach(function (pair) {
+      var input = $(pair[0]);
+      if (!input || document.activeElement === input) return;
+      input.value = doc[pair[1]] || "";
+    });
+  }
+
+  function bindDocInputs() {
+    DOC_BINDINGS.forEach(function (pair) {
+      var input = $(pair[0]);
+      if (!input) return;
+      var ev = input.tagName === "TEXTAREA" ? "input" : "input";
+      input.addEventListener(ev, function () {
+        doc[pair[1]] = input.value;
+        saveDoc();
+        schedulePreview();
+      });
+      input.addEventListener("change", function () {
+        doc[pair[1]] = input.value;
+        saveDoc();
+        schedulePreview();
+      });
+    });
+  }
+
+  function estimateData() {
+    var m = activeMaterial();
+    var r = compute();
+    var d = {
+      shopName: doc.shop || "PrintCost",
+      shopTagline: "Расчёт стоимости 3D-печати",
+      number: doc.number || "—",
+      date: today(),
+      title: doc.title || "Деталь без названия",
+      materialName: m ? m.type : "",
+      materialLine: m ? (m.name + " · " + nf0.format(m.price) + " ₽/кг") : "материал не выбран",
+      materialColor: m ? m.color : "#10B981",
+      customer: doc.customer,
+      notes: doc.notes,
+      validUntil: doc.valid,
+      contact: doc.contact,
+      watts: state.watts,
+      elec: state.elec,
+      printer: state.printer,
+      life: state.life,
+      prep: state.prep,
+      defect: state.defect,
+      profit: state.profit,
+      calc: r
+    };
+    return d;
+  }
+
+  var previewTimer = null;
+  function schedulePreview() {
+    if (view !== "estimate") return;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, 180);
+  }
+
+  function renderPreview() {
+    var d = estimateData();
+    var svg = window.PrintCost.estimate.build(d);
+    $("preview").innerHTML = svg;
+    $("previewMeta").textContent = "A4 · " + (doc.number || "без номера");
+    lastEstimate = { data: d, svg: svg };
+  }
+
+  var lastEstimate = null;
+
+  /* ================= экспорт ================= */
+
+  function fileBase() {
+    var t = (doc.title || "смета").replace(/[^\wа-яё\s-]/gi, "").trim().replace(/\s+/g, "-").toLowerCase();
+    var n = (doc.number || "").replace(/[^\w-]/g, "");
+    return "смета-" + (n ? n + "-" : "") + (t || "printcost");
+  }
+
+  function doExport(kind) {
+    if (!lastEstimate) renderPreview();
+    var svg = lastEstimate.svg;
+    var base = fileBase();
+    var E = window.PrintCost.estimate;
+
+    try {
+      if (kind === "pdf") {
+        E.printSheet(svg);
+        return;
+      }
+      if (kind === "png") {
+        toast("Готовлю картинку…");
+        E.exportPNG(svg, base).then(function () {
+          toast("PNG сохранён");
+        }).catch(function () {
+          toast("Не удалось создать PNG — попробуйте PDF");
+        });
+        return;
+      }
+      if (kind === "html") {
+        E.exportHTML(svg, base, "Смета № " + (doc.number || ""));
+        toast("HTML сохранён");
+        return;
+      }
+      if (kind === "svg") {
+        E.exportSVG(svg, base);
+        toast("SVG сохранён");
+        return;
+      }
+      if (kind === "csv") {
+        E.exportCSV(lastEstimate.data, base);
+        toast("CSV сохранён");
+        return;
+      }
+      if (kind === "json") {
+        var dump = {
+          app: "PrintCost",
+          version: 3,
+          exportedAt: new Date().toISOString(),
+          doc: doc,
+          state: state,
+          materials: materials,
+          estimate: lastEstimate.data
+        };
+        E.download(base + ".json", JSON.stringify(dump, null, 2), "application/json;charset=utf-8");
+        toast("JSON сохранён");
+        return;
+      }
+    } catch (err) {
+      toast("Ошибка экспорта");
+    }
+  }
+
+  /* ================= ссылка и сброс ================= */
+
+  function share() {
+    var payload = { s: state, d: doc, m: materials };
+    var url = location.origin + location.pathname + "#p=" + encodeURIComponent(JSON.stringify(payload));
+    if (url.length > 60000) {
+      toast("Слишком большой расчёт для ссылки");
+      return;
+    }
+    function ok() { toast("Ссылка скопирована"); }
+    function fallback() {
+      history.replaceState(null, "", "#p=" + encodeURIComponent(JSON.stringify(payload)));
+      toast("Ссылка в адресной строке");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(ok, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function loadFromHash() {
+    if (!location.hash || location.hash.indexOf("#p=") !== 0) return false;
+    try {
+      var data = JSON.parse(decodeURIComponent(location.hash.slice(3)));
+      if (data.s) {
+        Object.keys(DEFAULTS).forEach(function (k) {
+          if (typeof data.s[k] === "number" && isFinite(data.s[k])) state[k] = data.s[k];
+          if (k === "activeMaterial" && typeof data.s[k] === "string") state[k] = data.s[k];
+        });
+      }
+      if (Array.isArray(data.m) && data.m.length) {
+        materials = data.m.filter(function (m) { return m && m.id && typeof m.price === "number"; });
+      }
+      if (data.d) {
+        Object.keys(DEFAULT_DOC).forEach(function (k) {
+          if (typeof data.d[k] === "string") doc[k] = data.d[k];
+        });
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ================= хранилище ================= */
+
+  function save() {
+    try { localStorage.setItem(KEY_STATE, JSON.stringify({ state: state, view: view })); } catch (e) {}
+  }
+  function saveMats() {
+    try { localStorage.setItem(KEY_MATS, JSON.stringify(materials)); } catch (e) {}
+  }
+  function saveDoc() {
+    try { localStorage.setItem(KEY_DOC, JSON.stringify(doc)); } catch (e) {}
+  }
+
+  function load() {
+    try {
+      var rawState = localStorage.getItem(KEY_STATE);
+      if (rawState) {
+        var p = JSON.parse(rawState);
+        if (p.state) {
+          Object.keys(DEFAULTS).forEach(function (k) {
+            if (typeof p.state[k] === "number" && isFinite(p.state[k])) state[k] = p.state[k];
+          });
+          if (typeof p.state.activeMaterial === "string") state.activeMaterial = p.state.activeMaterial;
+        }
+      }
+
+      var rawMats = localStorage.getItem(KEY_MATS);
+      if (rawMats) {
+        var m = JSON.parse(rawMats);
+        if (Array.isArray(m) && m.length) materials = m;
+      } else {
+        materials = DEFAULT_MATERIALS.map(function (m) { return Object.assign({}, m); });
+      }
+
+      var rawDoc = localStorage.getItem(KEY_DOC);
+      if (rawDoc) {
+        var d = JSON.parse(rawDoc);
+        Object.keys(DEFAULT_DOC).forEach(function (k) {
+          if (typeof d[k] === "string") doc[k] = d[k];
+        });
+      }
+    } catch (e) {
+      materials = DEFAULT_MATERIALS.map(function (m) { return Object.assign({}, m); });
+    }
+
+    if (!materials.length) materials = DEFAULT_MATERIALS.map(function (m) { return Object.assign({}, m); });
+    if (!state.activeMaterial || !activeMaterial()) {
+      state.activeMaterial = materials[0] ? materials[0].id : "";
+    }
+
+    if (!doc.number) {
+      var n = Number(localStorage.getItem("printcost.counter") || 0) + 1;
+      doc.number = String(new Date().getFullYear()) + "-" + String(n).padStart(3, "0");
+      try { localStorage.setItem("printcost.counter", String(n)); } catch (e) {}
+    }
+  }
+
+  function resetAll() {
+    if (!window.confirm("Сбросить расчёт и настройки сметы? Профили материалов сохранятся.")) return;
+    state = Object.assign({}, DEFAULTS);
+    doc = Object.assign({}, DEFAULT_DOC);
+    if (materials.length) state.activeMaterial = materials[0].id;
+    save();
+    saveDoc();
+    syncInputs();
+    syncDocInputs();
+    renderCalc();
+    renderMaterials();
+    if (view === "estimate") renderPreview();
+    toast("Значения сброшены");
+  }
+
+  /* ================= тост ================= */
+
+  var toastTimer = null;
+  function toast(text) {
+    var el = $("toast");
+    el.textContent = text;
+    el.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("on"); }, 2400);
+  }
+
+  /* ================= старт ================= */
+
+  function boot() {
+    load();
+    loadFromHash();
+
+    bindInputs();
+    bindNav();
+    bindDocInputs();
+
+    syncInputs();
+    syncDocInputs();
+
+    renderCalc();
+    renderMaterials();
+
+    $("btnShare").addEventListener("click", share);
+    $("btnReset").addEventListener("click", resetAll);
+
+    $("addMaterial").addEventListener("click", function () { openMatDialog(null); });
+    var addFirst = $("addFirst");
+    if (addFirst) addFirst.addEventListener("click", function () { openMatDialog(null); });
+
+    $("matForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      saveMatFromDialog();
+    });
+    $("matCancel").addEventListener("click", function () {
+      editingId = null;
+      $("matDialog").close();
+    });
+
+    $("matsList").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      var card = e.target.closest("[data-id]");
+      if (!card) return;
+      materialAction(card.getAttribute("data-id"), btn.getAttribute("data-act"));
+    });
+
+    qsa("[data-export]").forEach(function (btn) {
+      btn.addEventListener("click", function () { doExport(btn.getAttribute("data-export")); });
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && $("matDialog").open) {
+        editingId = null;
+        $("matDialog").close();
+      }
+    });
+
+    // синхронизация между вкладками
+    window.addEventListener("storage", function (e) {
+      if (e.key === KEY_MATS || e.key === KEY_STATE) {
+        load();
+        syncInputs();
+        renderCalc();
+        renderMaterials();
+      }
+    });
+
+    setView(view);
+    renderPreview();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();
