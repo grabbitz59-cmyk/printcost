@@ -357,6 +357,9 @@
     if (name === "materials") {
       renderMaterials();
     }
+    if (name === "model" && window.PrintCost && window.PrintCost.stl) {
+      window.PrintCost.stl.refresh();
+    }
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
     save();
   }
@@ -438,6 +441,7 @@
       renderMaterials();
       renderCalc();
       schedulePreview();
+      if (window.PrintCost && window.PrintCost.stl) window.PrintCost.stl.refresh();
       toast("Активный материал: " + m.name);
       return;
     }
@@ -854,6 +858,26 @@
 
     setView(view);
     renderPreview();
+
+    /* ---- мост для модуля STL ---- */
+    window.PrintCost = window.PrintCost || {};
+    window.PrintCost.api = {
+      material: activeMaterial,
+      price: activePrice,
+      setGrams: function (g) {
+        state.grams = Math.max(0, Math.round(g));
+        save();
+        syncInputs();
+        renderCalc();
+        schedulePreview();
+      },
+      toast: toast,
+      goView: setView
+    };
+
+    if (window.PrintCost.stl && window.PrintCost.stl.init) {
+      try { window.PrintCost.stl.init(); } catch (e) { /* модуль не критичен */ }
+    }
   }
 
   if (document.readyState === "loading") {

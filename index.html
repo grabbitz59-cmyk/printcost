@@ -22,6 +22,7 @@
 
     <nav class="tabs" role="tablist">
       <button class="tab" role="tab" data-view="calc" aria-selected="true">Расчёт</button>
+      <button class="tab" role="tab" data-view="model" aria-selected="false">Модель</button>
       <button class="tab" role="tab" data-view="materials" aria-selected="false">Материалы</button>
       <button class="tab" role="tab" data-view="estimate" aria-selected="false">Смета</button>
     </nav>
@@ -215,6 +216,128 @@
           Открыть смету
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
         </a>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== МОДЕЛЬ ==================== -->
+  <section class="view" id="view-model" data-view="model" hidden>
+    <div class="hero">
+      <h1>Модель из STL</h1>
+      <p>Загрузите файл — посчитаю объём, площадь и массу филамента. Покрутите деталь и примерьте цвет материала.</p>
+    </div>
+
+    <div class="layout layout--model">
+      <div class="col">
+
+        <div class="drop" id="drop" role="button" tabindex="0" aria-label="Загрузить STL-файл">
+          <svg class="drop__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <path d="m7 10 5-5 5 5"/>
+            <path d="M12 5v12"/>
+          </svg>
+          <span class="drop__text" id="dropText">Перетащите STL сюда или нажмите, чтобы выбрать</span>
+          <span class="drop__hint">Бинарный или ASCII · до 150 МБ · файл не покидает ваш браузер</span>
+          <input type="file" id="fileInput" accept=".stl,model/stl" hidden>
+        </div>
+
+        <div class="alert alert--error" id="modelError" hidden></div>
+        <div class="alert alert--warn" id="modelWarn" hidden></div>
+
+        <section class="card" id="modelInfo" hidden>
+          <div class="card__head">
+            <h2>Файл</h2>
+            <span class="card__meta" id="fileMeta">—</span>
+          </div>
+          <div class="fileline">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+            <span id="fileName">—</span>
+          </div>
+
+          <div class="geogrid">
+            <div class="metric"><span class="m-lbl">Объём</span><span class="m-val" id="outVolume">—</span></div>
+            <div class="metric"><span class="m-lbl">Площадь поверхности</span><span class="m-val" id="outArea">—</span></div>
+            <div class="metric"><span class="m-lbl">Габариты</span><span class="m-val m-val--sm" id="outDim">—</span></div>
+            <div class="metric"><span class="m-lbl">Треугольников</span><span class="m-val m-val--sm" id="outTris">—</span></div>
+          </div>
+        </section>
+
+        <section class="card" id="printOpts" hidden>
+          <div class="card__head">
+            <h2>Параметры печати</h2>
+            <span class="card__meta">влияет на массу</span>
+          </div>
+
+          <div class="grid2">
+            <label class="field">
+              <span class="lbl">Заполнение <b class="lbl__val" id="optInfillOut">15%</b></span>
+              <input class="range" id="optInfill" type="range" min="0" max="100" step="5" value="15">
+              <span class="hint">15% — стандарт, 25–40% для прочных деталей</span>
+            </label>
+
+            <label class="field">
+              <span class="lbl">Периметры (стенки)</span>
+              <span class="ctl"><input id="optWalls" type="number" inputmode="numeric" min="0" max="20" step="1" value="3"><span class="unit">шт</span></span>
+              <span class="hint">2–3 обычно достаточно</span>
+            </label>
+
+            <label class="field">
+              <span class="lbl">Ширина линии</span>
+              <span class="ctl"><input id="optLineWidth" type="number" inputmode="decimal" min="0.2" max="1.2" step="0.02" value="0.42"><span class="unit">мм</span></span>
+              <span class="hint">Для сопла 0,4 — 0,42</span>
+            </label>
+
+            <label class="field">
+              <span class="lbl">Поддержки</span>
+              <span class="ctl"><input id="optSupports" type="number" inputmode="decimal" min="0" max="60" step="1" value="8"><span class="unit">%</span></span>
+              <span class="hint">0% если деталь печатается без них</span>
+            </label>
+          </div>
+
+          <div class="calcbox">
+            <div class="calcbox__row">
+              <span>Оболочка (стенки + верх/низ)</span>
+              <b id="outShell">—</b>
+            </div>
+            <div class="calcbox__row">
+              <span>Заполнение</span>
+              <b id="outCore">—</b>
+            </div>
+            <div class="calcbox__row calcbox__row--sum">
+              <span>Всего пластика</span>
+              <b id="outPlastic">—</b>
+            </div>
+          </div>
+
+          <div class="result-row">
+            <div>
+              <span class="res-lbl">Масса филамента</span>
+              <span class="res-val" id="outMass">—</span>
+              <span class="res-hint" id="massHint">—</span>
+            </div>
+            <div style="text-align:right">
+              <span class="res-lbl">Стоимость</span>
+              <span class="res-val res-val--accent" id="outCost">—</span>
+            </div>
+          </div>
+
+          <button class="btn btn--primary btn--block" type="button" id="applyMass" disabled>
+            Подставить массу в расчёт
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+          </button>
+        </section>
+
+      </div>
+
+      <aside class="col col--stage">
+        <div class="stagewrap">
+          <canvas id="stage" aria-label="3D-просмотр модели"></canvas>
+          <div class="stage__badge" id="stageBadge">покрутите мышью · колесо — масштаб</div>
+        </div>
+
+        <div class="swatches" id="swatches" role="group" aria-label="Примерка цвета"></div>
+
+        <p class="fine">Просмотр упрощённый: для отрисовки берётся до 22 000 треугольников, а объём считается по всем. Цвет берётся из активного профиля филамента — или примерьте любой из палитры.</p>
       </aside>
     </div>
   </section>
@@ -434,6 +557,7 @@
 <div class="print-root" id="printRoot"></div>
 
 <script src="assets/estimate.js"></script>
+<script src="assets/stl.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
