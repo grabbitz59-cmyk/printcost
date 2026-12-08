@@ -746,7 +746,9 @@ h1, h2, h3 { margin: 0; }
 .mobile-total {
   display: none;
   position: fixed;
-  left: 12px; right: 12px; bottom: 12px;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
   z-index: 40;
   align-items: center;
   justify-content: space-between;
@@ -762,32 +764,151 @@ h1, h2, h3 { margin: 0; }
 .mobile-total .mt-val { font-size: 22px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
 /* ============ адаптив ============ */
+
+/* общие правила тач-устройств */
+@media (hover: none) {
+  /* подсказки, которые бесполезны без мыши */
+  .stage__badge { display: none; }
+  /* увеличенные тап-зоны: палец толще курсора */
+  .btn { min-height: 44px; }
+  .btn--sm { min-height: 38px; }
+  .chip { min-height: 42px; }
+  .tab { min-height: 40px; }
+  .link { min-height: 32px; padding: 6px 2px; }
+  .swatch { width: 40px; height: 40px; }
+  .swatch--reset { width: auto; height: 40px; }
+  /* убираем синюю вспышку при тапе — есть свои :active */
+  * { -webkit-tap-highlight-color: transparent; }
+  /* поля не должны вызывать автозум iOS */
+  .ctl input, .inp, .ta, .select { font-size: 16px; }
+}
+
 @media (max-width: 1080px) {
   .layout, .layout--est, .layout--model { grid-template-columns: minmax(0, 1fr); }
   .col--result, .col--preview, .col--stage { position: static; }
 }
 
 @media (max-width: 760px) {
-  .bar__inner { padding: 0 14px; gap: 10px; height: auto; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
-  .tabs { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* ---- шапка ---- */
+  .bar { position: sticky; }
+  .bar__inner {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 14px;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  .logo__mark { width: 28px; height: 28px; }
+  .logo__name { font-size: 15.5px; }
+
+  .tabs {
+    order: 3;
+    width: 100%;
+    margin: 0 -14px;
+    padding: 0 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
   .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none;
+    scroll-snap-align: start;
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .bar__actions { gap: 2px; }
   .bar__actions .btn span { display: none; }
-  .bar__actions .btn { padding: 0 11px; }
-  .main { padding: 0 14px 90px; }
-  .hero { padding: 22px 0 16px; }
-  .card { padding: 16px; }
-  .grid2 { grid-template-columns: 1fr; }
+  .bar__actions .btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-color: var(--line2);
+  }
+
+  /* ---- контент ---- */
+  .main { padding: 0 14px calc(96px + env(safe-area-inset-bottom)); }
+  .hero { padding: 20px 0 14px; }
+  .hero h1 { font-size: 24px; }
+  .hero p { font-size: 14px; }
+
+  .card { padding: 16px; border-radius: 14px; }
+  .card__head { margin-bottom: 14px; }
+
+  .grid2 { grid-template-columns: 1fr; gap: 12px; }
+  .grid3 { grid-template-columns: 1fr; }
+
   .export { grid-template-columns: 1fr; }
   .mats { grid-template-columns: 1fr; }
   .dlg__grid { grid-template-columns: 1fr; }
   .dlg__grid .field:first-child { grid-column: auto; }
+  .dlg form { padding: 18px; }
+  .dlg { border-radius: 16px; }
+
+  /* результат переезжает в нижнюю панель */
   .col--result { display: none; }
   .mobile-total { display: flex; }
-  body { padding-bottom: 78px; }
+
+  /* поля крупнее и выше */
+  .ctl input { padding: 13px 12px; }
+  .ctl .unit { padding-right: 14px; }
+
+  /* карточки материалов: кнопки в две строки, ровные */
+  .matcard__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .matcard__actions .btn--sm { width: 100%; }
+
+  /* чипы мощности — по два в ряд */
+  .chips { gap: 8px; }
+  .chip { flex: 1 1 calc(50% - 4px); text-align: center; justify-content: center; }
+
+  /* палитра — крупнее */
+  .swatches { gap: 10px; }
+  .stagewrap { aspect-ratio: 4 / 3; }
+
+  /* просмотр сметы на телефоне */
+  .preview { border-radius: 10px; }
+  .preview-head { margin-bottom: 2px; }
+
+  /* поля сметы */
+  .ta { min-height: 88px; font-size: 16px; }
+}
+
+/* совсем узкие экраны (iPhone SE и старые Android) */
+@media (max-width: 380px) {
+  .main { padding-left: 11px; padding-right: 11px; }
+  .card { padding: 14px; }
+  .hero h1 { font-size: 21px; }
+  .total b { font-size: 34px; }
+  .mobile-total .mt-val { font-size: 19px; }
+  .chip { flex: 1 1 100%; }
+  .matcard__actions { grid-template-columns: 1fr; }
+  .legend .pct { display: none; }
+
+  /* четыре вкладки должны влезать без прокрутки на 320px */
+  .bar__inner { padding-left: 11px; padding-right: 11px; }
+  .tabs { margin: 0 -11px; padding: 0 11px; gap: 1px; }
+  .tab { padding: 0 8px; font-size: 13px; min-height: 36px; }
+  .logo__name { font-size: 14.5px; }
+  .bar__actions .btn { min-width: 40px; padding: 0 8px; }
+}
+
+/* горизонтальная ориентация телефона — компактнее по вертикали */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hero { padding: 10px 0 8px; }
+  .hero p { display: none; }
+  .stagewrap { aspect-ratio: 16 / 9; max-height: 60vh; }
 }
 
 /* итог на мобильном виден только на вкладке «Расчёт» */
 body:not([data-view="calc"]) .mobile-total { display: none; }
+
+/* плавающий итог не должен перекрывать контент при печати */
+@media print {
+  .mobile-total { display: none !important; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -809,4 +930,5 @@ body:not([data-view="calc"]) .mobile-total { display: none; }
     height: 297mm;
   }
 }
+
 

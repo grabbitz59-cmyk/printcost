@@ -675,9 +675,17 @@
 
     /* ---- загрузка ---- */
 
-    ui.drop.addEventListener("click", function () { ui.file.click(); });
+    // клик по зоне открывает диалог выбора файла;
+    // клик по самому input всплывает сюда — его надо отфильтровать
+    ui.drop.addEventListener("click", function (e) {
+      if (e.target === ui.file) return;
+      ui.file.click();
+    });
     ui.drop.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ui.file.click(); }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        ui.file.click();
+      }
     });
     ui.file.addEventListener("change", function () {
       if (this.files && this.files[0]) handleFile(this.files[0]);

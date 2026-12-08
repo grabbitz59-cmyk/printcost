@@ -510,15 +510,36 @@
   }
 
   /* ---------- PDF через печать ---------- */
+  var printPending = false;
+
   function printSheet(svg) {
-    var host = document.getElementById("printSheet");
+    // ВАЖНО: используем существующий #printRoot из index.html, иначе элемент
+    // не попадает под правило @media print и документ печатается пустым.
+    var host = document.getElementById("printRoot") || document.querySelector(".print-root");
     if (!host) {
       host = document.createElement("div");
-      host.id = "printSheet";
+      host.className = "print-root";
       document.body.appendChild(host);
     }
     host.innerHTML = svg;
-    window.print();
+
+    if (printPending) return;
+    printPending = true;
+
+    // ждём пересчёта раскладки, но не полагаемся только на rAF:
+    // в фоновых вкладках кадры не рисуются и печать бы не открылась
+    var fired = false;
+    function go() {
+      if (fired) return;
+      fired = true;
+      printPending = false;
+      window.print();
+    }
+
+    requestAnimationFrame(function () {
+      requestAnimationFrame(go);
+    });
+    setTimeout(go, 120);
   }
 
   global.PrintCost = global.PrintCost || {};

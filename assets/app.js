@@ -87,6 +87,14 @@
     var d = new Date();
     return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear();
   }
+
+  /* «2026-12-15» (значение input[type=date]) → «15.12.2026» */
+  function ruDate(iso) {
+    if (!iso) return "";
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso).trim());
+    if (m) return m[3] + "." + m[2] + "." + m[1];
+    return String(iso); // уже в человеческом виде или пусто
+  }
   function uid() {
     return "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
@@ -577,7 +585,7 @@
       materialColor: m ? m.color : "#10B981",
       customer: doc.customer,
       notes: doc.notes,
-      validUntil: doc.valid,
+      validUntil: ruDate(doc.valid),
       contact: doc.contact,
       watts: state.watts,
       elec: state.elec,
@@ -617,7 +625,10 @@
   }
 
   function doExport(kind) {
-    if (!lastEstimate) renderPreview();
+    // всегда пересобираем смету из актуального состояния,
+    // иначе можно скачать устаревший документ с другой вкладки
+    syncDocInputs();
+    renderPreview();
     var svg = lastEstimate.svg;
     var base = fileBase();
     var E = window.PrintCost.estimate;
