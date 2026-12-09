@@ -109,9 +109,10 @@
       var directShare = (c.direct + c.mach) / subtotal;
       var laborShare = c.labor / subtotal;
 
-      // суммы распределяются так, чтобы в точности дать итог
-      var printPrice = Math.round(c.total * directShare);
-      var laborPrice = c.total - printPrice;
+      // строки дают цену ДО скидки; скидка вычитается отдельной строкой ниже
+      var baseTotal = c.total;
+      var printPrice = Math.round(baseTotal * directShare);
+      var laborPrice = baseTotal - printPrice;
 
       list.push({
         name: "Изготовление детали",
@@ -194,6 +195,7 @@
         key: "self",
         badge: "ВНУТРЕННИЙ РАСЧЁТ",
         total: selfPrice,
+        totalBefore: null,
         totalLabel: "СЕБЕСТОИМОСТЬ ПЕЧАТИ",
         note: "Документ для себя: видно полную структуру затрат и все варианты цены."
       };
@@ -203,6 +205,7 @@
         key: "friend",
         badge: "РАСЧЁТ ДЛЯ ДРУГА",
         total: friendPrice,
+        totalBefore: null,
         totalLabel: "ЦЕНА ПО-ДРУЖЕСКИ",
         note: "Считано без оплаты моего времени — только материал, печать и небольшой запас."
       };
@@ -210,7 +213,8 @@
     return {
       key: "customer",
       badge: "КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ",
-      total: c.total,
+      total: c.totalAfter != null ? c.totalAfter : c.total,
+      totalBefore: c.hasDiscount ? c.total : null,
       totalLabel: "ИТОГО К ОПЛАТЕ",
       note: ""
     };
@@ -355,21 +359,51 @@
       }
     }
 
+    // скидка — видна только там, где она применяется (заказчику)
+    if (V.totalBefore != null && V.totalBefore > V.total + 0.005) {
+      Y += 22;
+      out.push(text(PAD, Y, "Скидка", { size: 11, weight: 500, fill: C.body }));
+      out.push(text(colSum, Y, "− " + rub(V.totalBefore - V.total) + " ₽", {
+        size: 11.5, weight: 600, fill: C.accent, anchor: "end"
+      }));
+      Y += 13;
+      out.push(text(PAD, Y, rub(c.discountPct, 1) + "% от стоимости работ, без учёта материалов", { size: 9, fill: C.faint }));
+      Y += 6;
+    }
+
     Y += 16;
 
     /* ---- итог ---- */
+    var hasDisc = V.totalBefore != null && V.totalBefore > V.total + 0.005;
     var totalH = 84;
+
     out.push(rect(PAD, Y, CW, totalH, { r: 14, fill: C.accentSoft, stroke: C.accentLine, sw: 1.5 }));
     out.push(text(PAD + 22, Y + 29, V.totalLabel, { size: 9, weight: 700, fill: C.accent, ls: "1.6" }));
 
     var totalSub = c.qty > 1
       ? c.qty + " деталей · " + rub(V.total / c.qty) + " ₽ за штуку"
-      : "за одну деталь";
+      : hasDisc
+        ? "за одну деталь · скидка " + rub(c.discountPct, 1) + "%"
+        : "за одну деталь";
     out.push(text(PAD + 22, Y + 55, totalSub, { size: 10, fill: "#047857" }));
 
     var totalStr = rub(V.total);
-    out.push(text(W - PAD - 34, Y + 54, totalStr, { size: 34, weight: 700, fill: C.accent, anchor: "end" }));
-    out.push(text(W - PAD - 22, Y + 54, "₽", { size: 20, weight: 600, fill: C.accent, anchor: "end", opacity: 0.75 }));
+    var totalY = Y + 58;
+    var totalW = totalStr.length * 18.6;
+    var totalLeft = W - PAD - 34 - totalW;
+
+    // «было» — слева от итога, в ту же строку
+    if (hasDisc) {
+      var oldStr = rub(V.totalBefore) + " ₽";
+      var oldW = oldStr.length * 7.6;
+      var oldX = totalLeft - 16;
+      out.push(text(oldX, totalY - 4, oldStr, { size: 13, fill: C.faint, anchor: "end" }));
+      out.push('<line x1="' + (oldX - oldW) + '" y1="' + (totalY - 8) + '" x2="' + (oldX + 2) +
+        '" y2="' + (totalY - 8) + '" stroke="' + C.def + '" stroke-width="1.5"/>');
+    }
+
+    out.push(text(W - PAD - 34, totalY, totalStr, { size: 34, weight: 700, fill: C.accent, anchor: "end" }));
+    out.push(text(W - PAD - 22, totalY, "₽", { size: 20, weight: 600, fill: C.accent, anchor: "end", opacity: 0.75 }));
 
     Y += totalH + 30;
 
@@ -603,6 +637,11 @@
     if (V.key === "friend") {
       var extra = V.total - c.direct;
       if (extra > 0.5) L.push(["Запас на брак и расходники", "", extra.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+    }
+
+    if (V.totalBefore != null && V.totalBefore > V.total + 0.005) {
+      L.push(["Скидка", c.discountPct + "%", "−" + (V.totalBefore - V.total).toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+      L.push(["Было", "", V.totalBefore.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
     }
 
     L.push([V.totalLabel, "", V.total.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));

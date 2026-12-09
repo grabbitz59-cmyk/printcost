@@ -29,6 +29,7 @@
     mach: 0,
     defect: 5,
     profit: 30,
+    discount: 0,
     activeMaterial: "m1"
   };
 
@@ -149,6 +150,11 @@
     var profit = (subtotal + defect) * Math.max(0, s.profit) / 100;
     var total = subtotal + defect + profit;
 
+    // скидка применяется к цене заказчику, но не к себестоимости
+    var discountPct = Math.min(90, Math.max(0, s.discount || 0));
+    var discountSum = total * discountPct / 100;
+    var totalAfter = total - discountSum;
+
     return {
       hours: hours,
       qty: qty,
@@ -159,11 +165,15 @@
       defect: defect,
       profit: profit,
       total: total,
-      perPiece: total / qty,
+      discountPct: discountPct,
+      discountSum: discountSum,
+      totalAfter: totalAfter,
+      hasDiscount: discountPct > 0 && total > 0,
+      perPiece: totalAfter / qty,
       self: direct,
       friend: direct * (1 + Math.max(0, s.defect) / 100) * 1.3,
-      perHour: hours > 0 ? total / hours : 0,
-      perGram: massTotal > 0 ? total / massTotal : 0,
+      perHour: hours > 0 ? totalAfter / hours : 0,
+      perGram: massTotal > 0 ? totalAfter / massTotal : 0,
       depPerHour: s.life > 0 ? Math.max(0, s.printer) / Math.max(1, s.life) : 0
     };
   }
@@ -174,9 +184,20 @@
 
   function renderCalc() {
     var r = compute();
-    var total = r.total;
+    var total = r.totalAfter;
 
     $("totalValue").textContent = nf0.format(Math.round(total));
+
+    var oldNode = $("totalOld");
+    if (oldNode) {
+      if (r.hasDiscount) {
+        oldNode.hidden = false;
+        oldNode.innerHTML = "было <s>" + nf0.format(Math.round(r.total)) + " ₽</s> · скидка " +
+          nf1.format(r.discountPct) + "%";
+      } else {
+        oldNode.hidden = true;
+      }
+    }
 
     if (r.qty > 1) {
       $("totalSub").innerHTML = "за " + r.qty + " шт · <b>" + rub(r.perPiece) + "</b> за штуку";
@@ -324,7 +345,8 @@
     ["f-prep", "prep"],
     ["f-mach", "mach"],
     ["f-defect", "defect"],
-    ["f-profit", "profit"]
+    ["f-profit", "profit"],
+    ["f-discount", "discount"]
   ];
 
   function syncInputs() {
@@ -614,6 +636,7 @@
       prep: state.prep,
       defect: state.defect,
       profit: state.profit,
+      discount: state.discount || 0,
       calc: r
     };
     return d;
@@ -947,4 +970,5 @@
     boot();
   }
 })();
+
 

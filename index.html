@@ -172,6 +172,11 @@
               <span class="ctl"><input id="f-profit" type="number" inputmode="decimal" min="0" step="5"><span class="unit">%</span></span>
               <span class="hint">Себе 0%, заказ 50–100%</span>
             </label>
+            <label class="field">
+              <span class="lbl">Скидка</span>
+              <span class="ctl"><input id="f-discount" type="number" inputmode="decimal" min="0" step="5"><span class="unit">%</span></span>
+              <span class="hint">Акция «было / стало» для заказчика</span>
+            </label>
           </div>
         </section>
 
@@ -181,6 +186,7 @@
         <section class="card total-card">
           <span class="lbl">Итого за печать</span>
           <div class="total"><b id="totalValue">—</b><span>₽</span></div>
+          <div class="total-old" id="totalOld" hidden></div>
           <div class="total-sub" id="totalSub">—</div>
           <div class="splitbar" id="bar" aria-hidden="true"></div>
           <ul class="legend" id="legend"></ul>
@@ -234,19 +240,21 @@
     <div class="layout layout--model">
       <div class="col">
 
-        <div class="drop" id="drop" role="button" tabindex="0" aria-label="Загрузить STL-файл">
+        <div class="drop" id="drop" role="button" tabindex="0" aria-label="Загрузить STL или 3MF">
           <svg class="drop__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <path d="m7 10 5-5 5 5"/>
             <path d="M12 5v12"/>
           </svg>
-          <span class="drop__text" id="dropText">Перетащите STL сюда или нажмите, чтобы выбрать</span>
-          <span class="drop__hint">Бинарный или ASCII · до 150 МБ · файл не покидает ваш браузер</span>
-          <input type="file" id="fileInput" accept=".stl,model/stl" hidden>
+          <span class="drop__text" id="dropText">Перетащите STL или 3MF сюда, или нажмите, чтобы выбрать</span>
+          <span class="drop__hint">3MF из Bambu Studio даёт точное время и массу · файл не покидает браузер</span>
+          <input type="file" id="fileInput" accept=".stl,.3mf,model/stl,model/3mf" hidden>
         </div>
 
         <div class="alert alert--error" id="modelError" hidden></div>
         <div class="alert alert--warn" id="modelWarn" hidden></div>
+
+        <section class="card slice" id="sliceBox" hidden></section>
 
         <section class="card" id="modelInfo" hidden>
           <div class="card__head">
@@ -593,6 +601,7 @@
 <div class="print-root" id="printRoot"></div>
 
 <script src="assets/estimate.js"></script>
+<script src="assets/threemf.js"></script>
 <script src="assets/stl.js"></script>
 <script src="assets/app.js"></script>
 </body>

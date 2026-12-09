@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    stl.js — разбор STL, геометрия, оценка массы, 3D-просмотр.
    Всё в браузере: ни сервера, ни библиотек.
    ============================================================ */
@@ -456,7 +456,10 @@
   }
 
   function recompute() {
-    if (!geo) return;
+    if (!geo) {
+      renderSlice();
+      return;
+    }
 
     var type = currentType();
     var opt = options();
@@ -495,11 +498,20 @@
     if (raw && raw.count > 2000000) {
       warn = "Очень тяжёлая модель (" + nf.i0.format(raw.count) + " треугольников) — расчёт может тормозить.";
     }
+    if (slice && slice.weight) {
+      warn = "";
+      // масса из слайсера точнее оценки — показываем оба значения
+      ui.massHint.textContent = "из Bambu Studio: " + nf.f1.format(slice.weight) +
+        " г · оценка по геометрии: " + nf.f1.format(gramNoSup) + " г";
+    }
     ui.warn.hidden = !warn;
     ui.warn.textContent = warn;
 
     ui.applyBtn.disabled = false;
-    lastGrams = Math.round(gram);
+    // если есть точная масса из слайсера — подставляем её
+    lastGrams = Math.round(slice && slice.weight ? slice.weight : gram);
+
+    renderSlice();
   }
 
   var lastGrams = 0;
@@ -512,13 +524,68 @@
     ui.opts.hidden = false;
     ui.empty.hidden = true;
     ui.fileName.textContent = file.name;
-    ui.fileMeta.textContent = nf.f1.format(file.size / 1024) + " КБ · " +
-      parsed.format + " · " + nf.i0.format(parsed.count) + " треугольников";
+
+    var meta = nf.f1.format(file.size / 1024) + " КБ · " + parsed.format;
+    if (parsed.count > 0) meta += " · " + nf.i0.format(parsed.count) + " треугольников";
+    ui.fileMeta.textContent = meta;
 
     r.setColor(pickedColor || currentColor());
-    r.setGeometry(parsed.positions, parsed.count, analysis);
+    if (parsed.positions && parsed.count > 0) {
+      r.setGeometry(parsed.positions, parsed.count, analysis);
+    }
 
     recompute();
+  }
+
+  /* ---------- данные из слайсера (3mf) ---------- */
+  var slice = null;
+
+  function renderSlice() {
+    var host = ui.sliceBox;
+    if (!host) return;
+
+    if (!slice || (!slice.weight && !slice.seconds)) {
+      host.hidden = true;
+      return;
+    }
+
+    host.hidden = false;
+
+    var rows = [];
+    if (slice.seconds) {
+      rows.push({ k: "Время печати", v: fmtDuration(slice.seconds) });
+    }
+    if (slice.weight) {
+      rows.push({ k: "Масса филамента", v: nf.f1.format(slice.weight) + " г" });
+    }
+    if (slice.printer) rows.push({ k: "Принтер", v: slice.printer });
+    if (slice.layer) rows.push({ k: "Слой", v: slice.layer + " мм" });
+    if (slice.supports === "true") rows.push({ k: "Поддержки", v: "да" });
+
+    host.innerHTML =
+      '<div class="slice__head">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' +
+        "<span>Данные из Bambu Studio — точные, без оценки</span>" +
+      "</div>" +
+      '<div class="slice__grid">' +
+        rows.map(function (r) {
+          return '<div class="slice__item"><span class="slice__k">' + esc(r.k) + '</span>' +
+                 '<span class="slice__v">' + esc(r.v) + "</span></div>";
+        }).join("") +
+      "</div>";
+  }
+
+  function fmtDuration(sec) {
+    var h = Math.floor(sec / 3600);
+    var m = Math.round((sec % 3600) / 60);
+    if (m === 60) { h += 1; m = 0; }
+    return (h > 0 ? h + " ч " : "") + m + " мин";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
   }
 
   function fail(msg) {
@@ -527,8 +594,10 @@
     ui.info.hidden = true;
     ui.opts.hidden = true;
     ui.empty.hidden = false;
+    if (ui.sliceBox) ui.sliceBox.hidden = true;
     geo = null;
     raw = null;
+    slice = null;
     r.clear();
   }
 
@@ -537,8 +606,11 @@
 
     if (!file) return;
 
-    if (!/\.stl$/i.test(file.name)) {
-      fail("Нужен файл .stl — этот формат не поддерживается");
+    var isStl = /\.stl$/i.test(file.name);
+    var is3mf = /\.3mf$/i.test(file.name);
+
+    if (!isStl && !is3mf) {
+      fail("Нужен файл .stl или .3mf");
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -547,13 +619,64 @@
     }
 
     ui.drop.classList.add("is-loading");
-    ui.dropText.textContent = "Читаю модель…";
+    ui.dropText.textContent = is3mf ? "Распаковываю 3MF…" : "Читаю модель…";
+
+    var done = function () {
+      ui.drop.classList.remove("is-loading");
+      ui.dropText.textContent = DROP_TEXT;
+    };
+
+    if (is3mf) {
+      var fr = new FileReader();
+      fr.onload = function (e) {
+        var parsed = null;
+        PrintCost.threemf.parse(e.target.result).then(function (res) {
+          done();
+          slice = res.slice;
+
+          if (!res.mesh) {
+            // есть только данные слайсера — показываем их и подставляем массу
+            geo = null;
+            raw = null;
+            ui.info.hidden = true;
+            ui.opts.hidden = true;
+            ui.empty.hidden = true;
+            ui.fileName.textContent = file.name;
+            ui.fileMeta.textContent = nf.f1.format(file.size / 1024) + " КБ · 3mf · только слайс";
+            renderSlice();
+
+            if (slice && slice.weight) {
+              lastGrams = Math.round(slice.weight);
+              ui.applyBtn.disabled = false;
+              ui.warn.hidden = false;
+              ui.warn.textContent = "В файле нет геометрии — доступна только масса из слайсера. " +
+                "Кнопка ниже подставит её в расчёт.";
+            } else {
+              fail("В 3MF нет ни модели, ни данных слайсера");
+            }
+            return;
+          }
+
+          var analysis = analyze(res.mesh.positions, res.mesh.count);
+          if (!isFinite(analysis.volume) || analysis.volume <= 0) {
+            fail("Объём получился нулевым — модель вырождена или не замкнута");
+            return;
+          }
+          showModel(file, res.mesh, analysis);
+        }).catch(function (err) {
+          done();
+          fail(err && err.message ? err.message : "Не удалось прочитать 3MF");
+        });
+      };
+      fr.onerror = function () { done(); fail("Ошибка чтения файла"); };
+      fr.readAsArrayBuffer(file);
+      return;
+    }
 
     var reader = new FileReader();
 
     reader.onload = function (e) {
-      ui.drop.classList.remove("is-loading");
-      ui.dropText.textContent = DROP_TEXT;
+      done();
       try {
         var parsed = parse(e.target.result);
         var analysis = analyze(parsed.positions, parsed.count);
@@ -561,6 +684,7 @@
           fail("Объём получился нулевым — похоже, модель вырождена или не замкнута");
           return;
         }
+        slice = null;
         showModel(file, parsed, analysis);
       } catch (err) {
         fail(err && err.message ? err.message : "Не удалось прочитать файл");
@@ -568,15 +692,14 @@
     };
 
     reader.onerror = function () {
-      ui.drop.classList.remove("is-loading");
-      ui.dropText.textContent = DROP_TEXT;
+      done();
       fail("Ошибка чтения файла");
     };
 
     reader.readAsArrayBuffer(file);
   }
 
-  var DROP_TEXT = "Перетащите STL сюда или нажмите, чтобы выбрать";
+  var DROP_TEXT = "Перетащите STL или 3MF сюда, или нажмите, чтобы выбрать";
 
   /* ============================================================
      ИНИЦИАЛИЗАЦИЯ
@@ -593,6 +716,7 @@
     ui.fileName = $("fileName");
     ui.fileMeta = $("fileMeta");
     ui.warn = $("modelWarn");
+    ui.sliceBox = $("sliceBox");
 
     ui.outVolume = $("outVolume");
     ui.outArea = $("outArea");
@@ -794,4 +918,5 @@
     _mass: mass
   };
 })(window);
+
 
