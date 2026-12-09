@@ -519,6 +519,25 @@
             </button>
           </div>
           <p class="fine">PDF сохраняется через диалог печати браузера: в окне печати выберите принтер «Сохранить как PDF». Так документ остаётся векторным и с правильными полями A4.</p>
+
+          <div class="exportbar">
+            <button class="btn" type="button" id="btnImport">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+              Загрузить копию
+            </button>
+            <input type="file" id="importFile" accept=".json,application/json" hidden>
+
+            <button class="btn" type="button" id="btnHistory">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg>
+              История
+            </button>
+
+            <button class="btn btn--primary" type="button" id="btnSaveHist">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+              Сохранить в историю
+            </button>
+          </div>
+          <p class="fine">Кнопка «Загрузить копию» читает JSON, сохранённый кнопкой ниже. Смета и профили заменяются, история объединяется.</p>
         </section>
       </div>
 
@@ -599,6 +618,28 @@
 </dialog>
 
 <div class="print-root" id="printRoot"></div>
+
+<!-- история смет -->
+<dialog class="dlg dlg--hist" id="histDialog">
+  <div class="hist">
+    <div class="hist__head">
+      <h2>История смет</h2>
+      <span class="hist__count" id="histCount">пусто</span>
+      <button class="btn btn--sm" type="button" id="histClose">Закрыть</button>
+    </div>
+
+    <label class="hist__search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="inp" id="histSearch" type="search" placeholder="Поиск: изделие, заказчик, номер, материал">
+    </label>
+
+    <div class="hist__list" id="histList"></div>
+
+    <div class="hist__foot">
+      <button class="btn btn--sm btn--danger" type="button" id="histClear">Очистить всё</button>
+    </div>
+  </div>
+</dialog>
 
 <script src="assets/estimate.js"></script>
 <script src="assets/threemf.js"></script>

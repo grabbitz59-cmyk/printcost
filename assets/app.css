@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    PrintCost — стили
    ============================================================ */
 
@@ -781,6 +781,96 @@ h1, h2, h3 { margin: 0; }
 .slice__k { font-size: 11.5px; color: var(--mute); }
 .slice__v { font-size: 14.5px; font-variant-numeric: tabular-nums; font-weight: 550; }
 
+/* ============ экспорт: доп. кнопки ============ */
+.exportbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.exportbar .btn { flex: 1 1 auto; }
+
+/* ============ история смет ============ */
+.dlg--hist { width: min(720px, calc(100vw - 28px)); }
+.hist { padding: 20px; display: grid; gap: 14px; }
+
+.hist__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hist__head h2 { font-size: 18px; font-weight: 600; margin-right: auto; }
+.hist__count { font-size: 12.5px; color: var(--mute); }
+
+.hist__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--card2);
+}
+.hist__search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(34, 197, 94, .15); }
+.hist__search svg { width: 16px; height: 16px; flex: none; color: var(--mute); }
+.hist__search .inp {
+  border: 0;
+  background: transparent;
+  padding: 11px 0;
+  box-shadow: none;
+}
+.hist__search .inp:focus { box-shadow: none; }
+
+.hist__list {
+  display: grid;
+  gap: 8px;
+  max-height: min(58vh, 480px);
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.hist__empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.histitem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .02);
+}
+.histitem:hover { border-color: var(--line2); background: rgba(255, 255, 255, .04); }
+
+.histitem__title {
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.histitem__meta { font-size: 11.5px; color: var(--mute); line-height: 1.4; }
+.histitem__sum { text-align: right; white-space: nowrap; }
+.histitem__sum b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--accent); }
+.histitem__self { font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.histitem__act { display: flex; gap: 6px; }
+
+.hist__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
 /* ============ диалог ============ */
 .dlg {
   border: 1px solid var(--line2);
@@ -919,6 +1009,12 @@ h1, h2, h3 { margin: 0; }
   .grid3 { grid-template-columns: 1fr; }
 
   .export { grid-template-columns: 1fr; }
+  .exportbar { flex-direction: column; }
+  .exportbar .btn { width: 100%; }
+  .histitem { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .histitem__act { grid-column: 1 / -1; justify-content: flex-end; }
+  .histitem__sum { grid-column: 2; grid-row: 1; }
+  .hist__list { max-height: 62vh; }
   .mats { grid-template-columns: 1fr; }
   .audience { grid-template-columns: 1fr; }
   .aud { padding: 12px 14px; grid-template-columns: 30px 1fr; align-items: center; column-gap: 12px; }
@@ -1013,6 +1109,7 @@ body:not([data-view="calc"]) .mobile-total { display: none; }
     height: 297mm;
   }
 }
+
 
 
 

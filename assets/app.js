@@ -72,12 +72,15 @@
   var KEY_STATE = "printcost.state.v3";
   var KEY_MATS = "printcost.materials.v3";
   var KEY_DOC = "printcost.doc.v3";
+  var KEY_HIST = "printcost.history.v1";
+  var HIST_LIMIT = 120;
 
   /* ================= состояние ================= */
 
   var state = Object.assign({}, DEFAULTS);
   var materials = [];
   var doc = Object.assign({}, DEFAULT_DOC);
+  var history = [];
   var view = "calc";
 
   /* ================= утилиты ================= */
@@ -683,6 +686,315 @@
 
   var lastEstimate = null;
 
+  /* ================= история смет ================= */
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(KEY_HIST);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr)) {
+        history = arr.filter(function (h) {
+          return h && h.id && h.snapshot && typeof h.total === "number";
+        });
+      }
+    } catch (e) { history = []; }
+  }
+
+  function saveHistory() {
+    try {
+      localStorage.setItem(KEY_HIST, JSON.stringify(history.slice(0, HIST_LIMIT)));
+    } catch (e) {
+      // переполнение хранилища — режем историю вдвое
+      try {
+        history = history.slice(0, Math.floor(history.length / 2));
+        localStorage.setItem(KEY_HIST, JSON.stringify(history));
+        toast("История сокращена: не хватило места");
+      } catch (e2) {}
+    }
+  }
+
+  function snapshotEntry() {
+    var r = compute();
+    var m = activeMaterial();
+    return {
+      id: "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      ts: Date.now(),
+      number: doc.number || "",
+      title: doc.title || "Деталь без названия",
+      customer: doc.customer || "",
+      audience: doc.audience || "customer",
+      total: r.totalAfter,
+      self: r.self,
+      friend: r.friend,
+      grams: Math.round(r.massTotal),
+      hours: r.hours,
+      material: m ? m.name : "",
+      snapshot: {
+        state: Object.assign({}, state),
+        doc: Object.assign({}, doc)
+      }
+    };
+  }
+
+  function addHistory(silent) {
+    var entry = snapshotEntry();
+    // один и тот же номер сметы — обновляем, а не плодим дубли
+    var dup = -1;
+    for (var i = 0; i < history.length; i++) {
+      if (history[i].number === entry.number && entry.number &&
+          history[i].title === entry.title) { dup = i; break; }
+    }
+    if (dup >= 0) {
+      entry.id = history[dup].id;
+      history[dup] = entry;
+    } else {
+      history.unshift(entry);
+    }
+    history = history.slice(0, HIST_LIMIT);
+    saveHistory();
+    updateHistoryBadge();
+    if (!silent) toast("Смета сохранена в историю");
+    return entry;
+  }
+
+  function updateHistoryBadge() {
+    var badge = $("histCount");
+    if (badge) badge.textContent = history.length ? history.length + " шт." : "пусто";
+    var btn = $("btnHistory");
+    if (btn) btn.textContent = history.length ? "История · " + history.length : "История";
+  }
+
+  function fmtTs(ts) {
+    var d = new Date(ts);
+    var p = function (n) { return String(n).padStart(2, "0"); };
+    return p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  var AUD_LABEL = { self: "Себе", friend: "Другу", customer: "Заказчику" };
+
+  function renderHistory() {
+    var list = $("histList");
+    if (!list) return;
+    var q = ($("histSearch").value || "").trim().toLowerCase();
+
+    var rows = history.filter(function (h) {
+      if (!q) return true;
+      return (h.title + " " + h.customer + " " + h.number + " " + h.material + " " + fmtTs(h.ts))
+        .toLowerCase().indexOf(q) > -1;
+    });
+
+    updateHistoryBadge();
+
+    if (!rows.length) {
+      list.innerHTML = '<div class="hist__empty">' +
+        (history.length ? "Ничего не найдено" : "Пока пусто. Сохраните смету кнопкой ниже или скачайте любой формат.") +
+        "</div>";
+      return;
+    }
+
+    list.innerHTML = rows.map(function (h) {
+      return '<article class="histitem" data-id="' + h.id + '">' +
+        '<div class="histitem__main">' +
+          '<div class="histitem__title">' + esc(h.title) + "</div>" +
+          '<div class="histitem__meta">' + esc(fmtTs(h.ts)) +
+            (h.number ? " · № " + esc(h.number) : "") +
+            (h.customer ? " · " + esc(h.customer) : "") +
+            " · " + (AUD_LABEL[h.audience] || "Заказчику") +
+          "</div>" +
+          '<div class="histitem__meta">' + nf0.format(h.grams) + " г · " +
+            nf1.format(h.hours) + " ч" + (h.material ? " · " + esc(h.material) : "") + "</div>" +
+        "</div>" +
+        '<div class="histitem__sum">' +
+          '<b>' + nf0.format(Math.round(h.total)) + " ₽</b>" +
+          '<span class="histitem__self">себе ' + nf0.format(Math.round(h.self)) + " ₽</span>" +
+        "</div>" +
+        '<div class="histitem__act">' +
+          '<button class="btn btn--sm" type="button" data-hist="open">Открыть</button>' +
+          '<button class="btn btn--sm btn--danger" type="button" data-hist="del">×</button>' +
+        "</div>" +
+      "</article>";
+    }).join("");
+  }
+
+  function openHistory() {
+    renderHistory();
+    var d = $("histDialog");
+    if (d && !d.open) d.showModal();
+    setTimeout(function () {
+      var s = $("histSearch");
+      if (s) s.focus();
+    }, 60);
+  }
+
+  function restoreEntry(id) {
+    var h = null;
+    for (var i = 0; i < history.length; i++) if (history[i].id === id) { h = history[i]; break; }
+    if (!h) return;
+
+    // восстанавливаем состояние и шапку, но не трогаем склады материалов
+    Object.keys(DEFAULTS).forEach(function (k) {
+      if (typeof h.snapshot.state[k] === "number" && isFinite(h.snapshot.state[k])) {
+        state[k] = h.snapshot.state[k];
+      }
+    });
+    if (typeof h.snapshot.state.activeMaterial === "string" &&
+        materials.some(function (m) { return m.id === h.snapshot.state.activeMaterial; })) {
+      state.activeMaterial = h.snapshot.state.activeMaterial;
+    }
+    Object.keys(DEFAULT_DOC).forEach(function (k) {
+      if (typeof h.snapshot.doc[k] === "string") doc[k] = h.snapshot.doc[k];
+    });
+
+    save();
+    saveDoc();
+    syncInputs();
+    syncDocInputs();
+    syncAudience();
+    renderCalc();
+    renderPreview();
+
+    var d = $("histDialog");
+    if (d && d.open) d.close();
+    setView("estimate");
+    toast("Смета восстановлена: " + h.title);
+  }
+
+  function deleteEntry(id) {
+    history = history.filter(function (h) { return h.id !== id; });
+    saveHistory();
+    renderHistory();
+    toast("Удалено из истории");
+  }
+
+  /* ================= импорт резервной копии ================= */
+
+  function parseBackup(text) {
+    var obj;
+    try { obj = JSON.parse(text); } catch (e) {
+      throw new Error("Файл не является JSON");
+    }
+    if (!obj || typeof obj !== "object") throw new Error("Пустой файл");
+    if (obj.app !== "PrintCost") throw new Error("Это не резервная копия PrintCost");
+
+    var out = { state: null, doc: null, materials: null, history: null };
+
+    if (obj.state && typeof obj.state === "object") out.state = obj.state;
+    if (obj.doc && typeof obj.doc === "object") out.doc = obj.doc;
+
+    if (Array.isArray(obj.materials)) {
+      out.materials = obj.materials.filter(function (m) {
+        return m && typeof m === "object" && typeof m.price === "number" && isFinite(m.price);
+      }).map(function (m) {
+        return {
+          id: typeof m.id === "string" && m.id ? m.id : uid(),
+          name: String(m.name || "Без названия").slice(0, 80),
+          type: String(m.type || "PLA").slice(0, 20),
+          price: Math.max(0, num(m.price)),
+          spool: Math.max(1, Math.round(num(m.spool) || 1000)),
+          left: Math.max(0, Math.round(num(m.left) || 0)),
+          color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : "#10B981",
+          colorName: String(m.colorName || "").slice(0, 30)
+        };
+      });
+    }
+
+    if (Array.isArray(obj.history)) {
+      out.history = obj.history.filter(function (h) {
+        return h && h.id && h.snapshot && typeof h.total === "number";
+      });
+    }
+
+    if (!out.state && !out.doc && !out.materials) {
+      throw new Error("В файле нет данных расчёта или материалов");
+    }
+
+    return out;
+  }
+
+  function applyBackup(b) {
+    if (b.state) {
+      Object.keys(DEFAULTS).forEach(function (k) {
+        if (typeof b.state[k] === "number" && isFinite(b.state[k])) state[k] = b.state[k];
+      });
+      if (typeof b.state.activeMaterial === "string") state.activeMaterial = b.state.activeMaterial;
+    }
+    if (b.doc) {
+      Object.keys(DEFAULT_DOC).forEach(function (k) {
+        if (typeof b.doc[k] === "string") doc[k] = b.doc[k];
+      });
+    }
+    if (b.materials) {
+      if (!b.materials.length) {
+        toast("В копии нет материалов — оставляю текущие");
+      } else {
+        materials = b.materials;
+        saveMats();
+      }
+    }
+    if (b.history && b.history.length) {
+      // объединяем: старые записи + новые, без дублей по id
+      var seen = {};
+      var merged = [];
+      b.history.concat(history).forEach(function (h) {
+        if (seen[h.id]) return;
+        seen[h.id] = 1;
+        merged.push(h);
+      });
+      history = merged.slice(0, HIST_LIMIT);
+      saveHistory();
+      updateHistoryBadge();
+    }
+
+    if (!materials.length) materials = DEFAULT_MATERIALS.map(function (m) { return Object.assign({}, m); });
+    if (!activeMaterial()) state.activeMaterial = materials[0] ? materials[0].id : "";
+
+    save();
+    saveDoc();
+    syncInputs();
+    syncDocInputs();
+    syncAudience();
+    renderCalc();
+    renderMaterials();
+    renderPreview();
+
+    toast("Копия загружена");
+  }
+
+  function importFile(file) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast("Файл больше 8 МБ — это не резервная копия");
+      return;
+    }
+    var fr = new FileReader();
+    fr.onload = function (e) {
+      var b;
+      try {
+        b = parseBackup(String(e.target.result));
+      } catch (err) {
+        toast(err.message);
+        return;
+      }
+
+      var parts = [];
+      if (b.state) parts.push("расчёт");
+      if (b.materials) parts.push(b.materials.length + " материалов");
+      if (b.history) parts.push(b.history.length + " записей истории");
+      if (b.doc) parts.push("шапку сметы");
+
+      var okToApply = window.confirm(
+        "Загрузить копию?\n\n" +
+        "В файле: " + parts.join(", ") + ".\n\n" +
+        "Текущий расчёт и профили будут заменены. История объединится."
+      );
+      if (!okToApply) return;
+      applyBackup(b);
+    };
+    fr.onerror = function () { toast("Не удалось прочитать файл"); };
+    fr.readAsText(file);
+  }
+
   /* ================= экспорт ================= */
 
   function fileBase() {
@@ -702,10 +1014,12 @@
 
     try {
       if (kind === "pdf") {
+        addHistory(true);
         E.printSheet(svg);
         return;
       }
       if (kind === "png") {
+        addHistory(true);
         toast("Готовлю картинку…");
         E.exportPNG(svg, base).then(function () {
           toast("PNG сохранён");
@@ -715,16 +1029,19 @@
         return;
       }
       if (kind === "html") {
+        addHistory(true);
         E.exportHTML(svg, base, "Смета № " + (doc.number || ""));
         toast("HTML сохранён");
         return;
       }
       if (kind === "svg") {
+        addHistory(true);
         E.exportSVG(svg, base);
         toast("SVG сохранён");
         return;
       }
       if (kind === "csv") {
+        addHistory(true);
         E.exportCSV(lastEstimate.data, base);
         toast("CSV сохранён");
         return;
@@ -732,11 +1049,12 @@
       if (kind === "json") {
         var dump = {
           app: "PrintCost",
-          version: 3,
+          version: 4,
           exportedAt: new Date().toISOString(),
           doc: doc,
           state: state,
           materials: materials,
+          history: history,
           estimate: lastEstimate.data
         };
         E.download(base + ".json", JSON.stringify(dump, null, 2), "application/json;charset=utf-8");
@@ -759,7 +1077,7 @@
     }
     function ok() { toast("Ссылка скопирована"); }
     function fallback() {
-      history.replaceState(null, "", "#p=" + encodeURIComponent(JSON.stringify(payload)));
+      window.history.replaceState(null, "", "#p=" + encodeURIComponent(JSON.stringify(payload)));
       toast("Ссылка в адресной строке");
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -878,6 +1196,7 @@
 
   function boot() {
     load();
+    loadHistory();
     loadFromHash();
 
     bindInputs();
@@ -922,6 +1241,64 @@
     qsa("[data-audience]").forEach(function (btn) {
       btn.addEventListener("click", function () { setAudience(btn.getAttribute("data-audience")); });
     });
+
+    /* ---- история ---- */
+    updateHistoryBadge();
+
+    var btnHist = $("btnHistory");
+    if (btnHist) btnHist.addEventListener("click", openHistory);
+
+    var histClose = $("histClose");
+    if (histClose) histClose.addEventListener("click", function () { $("histDialog").close(); });
+
+    var histSearch = $("histSearch");
+    if (histSearch) {
+      histSearch.addEventListener("input", renderHistory);
+      histSearch.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") { e.stopPropagation(); $("histDialog").close(); }
+      });
+    }
+
+    var histList = $("histList");
+    if (histList) {
+      histList.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-hist]");
+        if (!b) return;
+        var card = e.target.closest("[data-id]");
+        if (!card) return;
+        var id = card.getAttribute("data-id");
+        if (b.getAttribute("data-hist") === "open") restoreEntry(id);
+        else deleteEntry(id);
+      });
+    }
+
+    var histClear = $("histClear");
+    if (histClear) histClear.addEventListener("click", function () {
+      if (!history.length) { toast("История пуста"); return; }
+      if (!window.confirm("Удалить все записи истории? Отменить будет нельзя.")) return;
+      history = [];
+      saveHistory();
+      renderHistory();
+      toast("История очищена");
+    });
+
+    var btnSaveHist = $("btnSaveHist");
+    if (btnSaveHist) btnSaveHist.addEventListener("click", function () {
+      var entry = addHistory(false);
+      renderHistory();
+      toast("Сохранено: " + entry.title + " · " + nf0.format(Math.round(entry.total)) + " ₽");
+    });
+
+    /* ---- импорт ---- */
+    var btnImport = $("btnImport");
+    var importFileInput = $("importFile");
+    if (btnImport && importFileInput) {
+      btnImport.addEventListener("click", function () { importFileInput.click(); });
+      importFileInput.addEventListener("change", function () {
+        if (this.files && this.files[0]) importFile(this.files[0]);
+        this.value = "";
+      });
+    }
 
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && $("matDialog").open) {
