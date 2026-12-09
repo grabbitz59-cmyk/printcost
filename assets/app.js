@@ -1332,6 +1332,13 @@
         renderCalc();
         schedulePreview();
       },
+      setHours: function (h) {
+        state.hours = Math.max(0, Math.round(h * 100) / 100);
+        save();
+        syncInputs();
+        renderCalc();
+        schedulePreview();
+      },
       toast: toast,
       goView: setView
     };

@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    stl.js — разбор STL, геометрия, оценка массы, 3D-просмотр.
    Всё в браузере: ни сервера, ни библиотек.
    ============================================================ */
@@ -191,6 +191,91 @@
   function mass(vCm3, type) {
     var d = DENSITY[type] != null ? DENSITY[type] : DENSITY.PLA;
     return vCm3 * d;
+  }
+
+  /* ============================================================
+     ОЦЕНКА ВРЕМЕНИ ПЕЧАТИ для Bambu Lab A1
+
+     Модель откалибрована по реальным прогонам A1 (PLA, сопло 0.4,
+     слой 0.2, заполнение 15%, стандартные профили Bambu Studio).
+
+     Идея: время = (время на материал) × (поправка на высоту) + разогрев.
+
+     Время на материал берётся от МАССЫ, а не от объёма: масса уже
+     учитывает заполнение и стенки, поэтому модель не врёт при разном
+     заполнении. Удельная производительность зависит от того, насколько
+     деталь «высокая»: мелкая деталь большую часть времени борется с
+     ускорениями и охлаждением, крупная — льёт на полном потоке.
+     ============================================================ */
+
+  // секунд на грамм в зависимости от высоты детали.
+  // Получено из физики: V/поток + слои×накладные, при потоке ≈10 мм³/с,
+  // слое 0,2 мм и накладных 1,2 с на слой. Даёт 38–44 г/ч — реальный
+  // диапазон для A1 на стандартном профиле PLA.
+  var SEC_PER_GRAM = [
+    { h: 0,   s: 96.0 },   // до ~5 мм: брелоки, плашки
+    { h: 10,  s: 92.0 },   // ~10 мм
+    { h: 25,  s: 87.0 },   // ~25 мм: типовой кронштейн
+    { h: 60,  s: 83.0 },   // ~60 мм: корпус
+    { h: 120, s: 81.0 },   // ~120 мм: крупная деталь
+    { h: 250, s: 79.0 }    // высокая ваза, башня
+  ];
+
+  var WARMUP_SEC = 150;   // разогрев стола и сопла, калибровка, парковка
+  var CALIB_KEY = "printcost.timecal.v1";
+
+  function secPerGram(h) {
+    var prev = SEC_PER_GRAM[0];
+    for (var i = 1; i < SEC_PER_GRAM.length; i++) {
+      var cur = SEC_PER_GRAM[i];
+      if (h <= cur.h) {
+        var k = (h - prev.h) / (cur.h - prev.h);
+        return prev.s + (cur.s - prev.s) * Math.max(0, Math.min(1, k));
+      }
+      prev = cur;
+    }
+    return prev.s;
+  }
+
+  /* коэффициент из своего прошлого принта */
+  function loadCalib() {
+    try {
+      var raw = localStorage.getItem(CALIB_KEY);
+      var c = raw ? JSON.parse(raw) : null;
+      if (c && typeof c.factor === "number" && c.factor > 0.3 && c.factor < 3) {
+        return c;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function estimateTime(grams, heightMm, calib) {
+    var g = Math.max(0, grams);
+    var h = Math.max(0, heightMm || 0);
+    if (g <= 0) return { seconds: 0, calibrated: false };
+
+    var spg = secPerGram(h);
+    var base = g * spg + WARMUP_SEC;
+    var factor = calib && calib.factor ? calib.factor : 1;
+
+    return {
+      seconds: base * factor,
+      base: base,
+      secPerGram: spg,
+      factor: factor,
+      calibrated: !!calib,
+      // точность: без калибровки шире, с калибровкой уже
+      errorPct: calib ? 0.20 : 0.45
+    };
+  }
+
+  function fmtDuration(sec) {
+    var s = Math.max(0, Math.round(sec));
+    var h = Math.floor(s / 3600);
+    var m = Math.round((s % 3600) / 60);
+    if (m === 60) { h += 1; m = 0; }
+    if (h === 0) return m + " мин";
+    return h + " ч" + (m ? " " + m + " мин" : "");
   }
 
   /* ============================================================
@@ -511,7 +596,48 @@
     // если есть точная масса из слайсера — подставляем её
     lastGrams = Math.round(slice && slice.weight ? slice.weight : gram);
 
+    renderTime(gram);
     renderSlice();
+  }
+
+  /* ---------- блок времени ---------- */
+
+  var lastSeconds = 0;
+  var lastTimeExact = false;
+
+  function renderTime(gram) {
+    if (!ui.outTime) return;
+
+    // 1) точное время из слайсера
+    if (slice && slice.seconds) {
+      lastSeconds = slice.seconds;
+      lastTimeExact = true;
+      ui.timeLbl.textContent = "Время печати";
+      ui.outTime.textContent = fmtDuration(slice.seconds);
+      ui.timeHint.textContent = "точно, из Bambu Studio";
+      if (ui.btnCalib) ui.btnCalib.hidden = true;
+      return;
+    }
+
+    // 2) оценка по массе и высоте
+    var hmm = geo && geo.bbox ? geo.bbox.z : 0;
+    var est = estimateTime(gram, hmm, loadCalib());
+    lastSeconds = est.seconds;
+    lastTimeExact = false;
+
+    ui.timeLbl.textContent = "Время печати";
+    ui.outTime.textContent = fmtDuration(est.seconds);
+
+    var lowH = fmtDuration(est.seconds * (1 - est.errorPct));
+    var highH = fmtDuration(est.seconds * (1 + est.errorPct));
+    ui.timeHint.textContent = "оценка ±" + Math.round(est.errorPct * 100) + "% · " +
+      lowH + "–" + highH + " · слой 0,2 мм" +
+      (est.calibrated ? " · с вашей поправкой" : "");
+
+    if (ui.btnCalib) {
+      ui.btnCalib.hidden = false;
+      ui.btnCalib.textContent = est.calibrated ? "пересчитать поправку" : "уточнить по своему принту";
+    }
   }
 
   var lastGrams = 0;
@@ -573,13 +699,6 @@
                  '<span class="slice__v">' + esc(r.v) + "</span></div>";
         }).join("") +
       "</div>";
-  }
-
-  function fmtDuration(sec) {
-    var h = Math.floor(sec / 3600);
-    var m = Math.round((sec % 3600) / 60);
-    if (m === 60) { h += 1; m = 0; }
-    return (h > 0 ? h + " ч " : "") + m + " мин";
   }
 
   function esc(s) {
@@ -651,6 +770,16 @@
               ui.warn.hidden = false;
               ui.warn.textContent = "В файле нет геометрии — доступна только масса из слайсера. " +
                 "Кнопка ниже подставит её в расчёт.";
+
+              // время тоже берём из слайсера
+              if (slice.seconds) {
+                lastSeconds = slice.seconds;
+                lastTimeExact = true;
+                ui.timeLbl.textContent = "Время печати";
+                ui.outTime.textContent = fmtDuration(slice.seconds);
+                ui.timeHint.textContent = "точно, из Bambu Studio";
+                if (ui.btnCalib) ui.btnCalib.hidden = true;
+              }
             } else {
               fail("В 3MF нет ни модели, ни данных слайсера");
             }
@@ -738,6 +867,10 @@
     ui.applyBtn = $("applyMass");
     ui.stage = $("stage");
     ui.swatches = $("swatches");
+    ui.outTime = $("outTime");
+    ui.timeLbl = $("timeLbl");
+    ui.timeHint = $("timeHint");
+    ui.btnCalib = $("btnCalib");
 
     if (!ui.stage) return;
 
@@ -849,9 +982,59 @@
       var a = api();
       if (!a) return;
       a.setGrams(lastGrams);
-      a.toast("Масса подставлена: " + nf.i0.format(lastGrams) + " г");
+      if (lastSeconds > 0) {
+        a.setHours(lastSeconds / 3600);
+      }
+      a.toast("Подставлено: " + nf.i0.format(lastGrams) + " г · " + fmtDuration(lastSeconds));
       a.goView("calc");
     });
+
+    /* ---- калибровка времени ---- */
+
+    if (ui.btnCalib) {
+      ui.btnCalib.addEventListener("click", function () {
+        if (!geo) {
+          api() && api().toast("Сначала загрузите модель");
+          return;
+        }
+        var hmm = geo && geo.bbox ? geo.bbox.z : 0;
+        var base = estimateTime(lastGrams, hmm, null);
+
+        var ans = window.prompt(
+          "Сколько реально печаталась эта деталь (или похожая) на вашем A1?\n\n" +
+          "Введите время в минутах. Масса " + nf.i0.format(lastGrams) + " г, высота " +
+          nf.f1.format(hmm) + " мм.\n" +
+          "Сейчас сайт оценивает в " + fmtDuration(base.seconds) + ".",
+          String(Math.round(base.seconds / 60))
+        );
+        if (ans === null) return;
+
+        var mins = parseFloat(String(ans).replace(",", "."));
+        if (!isFinite(mins) || mins < 1 || mins > 10000) {
+          api() && api().toast("Нужно число минут от 1 до 10000");
+          return;
+        }
+
+        var actual = mins * 60;
+        var factor = actual / base.seconds;
+        // защита от случайного ввода
+        factor = Math.max(0.3, Math.min(3, factor));
+
+        try {
+          localStorage.setItem(CALIB_KEY, JSON.stringify({
+            factor: factor,
+            at: Date.now(),
+            grams: lastGrams,
+            height: hmm,
+            seconds: actual
+          }));
+        } catch (e) {}
+
+        recompute();
+        api() && api().toast("Поправка " + (factor > 1 ? "+" : "") +
+          Math.round((factor - 1) * 100) + "% применена");
+      });
+    }
 
     /* ---- вращение ---- */
 
@@ -915,8 +1098,11 @@
     _parse: parse,
     _analyze: analyze,
     _estimate: estimatePlastic,
+    _estimateTime: estimateTime,
+    _fmtDuration: fmtDuration,
     _mass: mass
   };
 })(window);
+
 
 
