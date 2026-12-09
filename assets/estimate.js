@@ -97,10 +97,44 @@
   }
 
   /* ---------- сборка строк сметы ---------- */
-  function rows(d) {
+
+  // variant: "self" | "friend" | "customer"
+  function rows(d, variant) {
     var c = d.calc;
     var list = [];
 
+    /* ---- заказчику: только то, что он оплачивает ---- */
+    if (variant === "customer") {
+      var subtotal = c.subtotal > 0 ? c.subtotal : 1;
+      var directShare = (c.direct + c.mach) / subtotal;
+      var laborShare = c.labor / subtotal;
+
+      // суммы распределяются так, чтобы в точности дать итог
+      var printPrice = Math.round(c.total * directShare);
+      var laborPrice = c.total - printPrice;
+
+      list.push({
+        name: "Изготовление детали",
+        note: c.qty > 1 ? "печать " + c.qty + " шт" : "печать на 3D-принтере",
+        qty: rub(c.hours, 1) + " ч · " + rub(c.massTotal, 0) + " г",
+        sum: printPrice,
+        color: C.fil
+      });
+
+      if (laborPrice > 0) {
+        list.push({
+          name: "Подготовка и обработка",
+          note: "подготовка модели, съём, зачистка",
+          qty: rub(d.prep, 1) + " ч",
+          sum: laborPrice,
+          color: C.lab
+        });
+      }
+
+      return list;
+    }
+
+    /* ---- себе и другу: реальные статьи ---- */
     list.push({
       name: "Филамент",
       note: d.materialName || "материал",
@@ -125,7 +159,7 @@
       color: C.dep
     });
 
-    if (c.labor > 0) {
+    if (c.labor > 0 && variant === "self") {
       list.push({
         name: "Работа",
         note: "подготовка, съём, обработка",
@@ -148,9 +182,46 @@
     return list;
   }
 
+  /* итог и подписи зависят от адресата */
+  function variantInfo(d) {
+    var c = d.calc;
+    var v = d.variant || "customer";
+    var friendPrice = c.friend != null ? c.friend : c.direct * (1 + (d.defect || 0) / 100) * 1.3;
+    var selfPrice = c.self != null ? c.self : c.direct;
+
+    if (v === "self") {
+      return {
+        key: "self",
+        badge: "ВНУТРЕННИЙ РАСЧЁТ",
+        total: selfPrice,
+        totalLabel: "СЕБЕСТОИМОСТЬ ПЕЧАТИ",
+        note: "Документ для себя: видно полную структуру затрат и все варианты цены."
+      };
+    }
+    if (v === "friend") {
+      return {
+        key: "friend",
+        badge: "РАСЧЁТ ДЛЯ ДРУГА",
+        total: friendPrice,
+        totalLabel: "ЦЕНА ПО-ДРУЖЕСКИ",
+        note: "Считано без оплаты моего времени — только материал, печать и небольшой запас."
+      };
+    }
+    return {
+      key: "customer",
+      badge: "КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ",
+      total: c.total,
+      totalLabel: "ИТОГО К ОПЛАТЕ",
+      note: ""
+    };
+  }
+
   /* ---------- главный рендер ---------- */
   function build(d) {
     var c = d.calc;
+    var V = variantInfo(d);
+    var isSelf = V.key === "self";
+    var isCustomer = V.key === "customer";
     var out = [];
     var Y = 0;
 
@@ -159,10 +230,15 @@
     out.push(rect(0, 0, W, 6, { fill: C.accent }));
 
     /* ---- шапка ---- */
-    out.push(text(PAD, 66, d.shopName || "PrintCost", { size: 19, weight: 700, fill: C.ink }));
-    out.push(text(PAD, 85, d.shopTagline || "Расчёт стоимости 3D-печати", { size: 9.5, fill: C.mute }));
+    // заказчику не показываем бренд инструмента, если мастерская не задана
+    if (d.shopName) {
+      out.push(text(PAD, 66, d.shopName, { size: 19, weight: 700, fill: C.ink }));
+      if (d.shopTagline) {
+        out.push(text(PAD, 85, d.shopTagline, { size: 9.5, fill: C.mute }));
+      }
+    }
 
-    out.push(text(W - PAD, 56, "СМЕТА", { size: 8.5, weight: 700, fill: C.faint, anchor: "end", ls: "2" }));
+    out.push(text(W - PAD, 56, V.badge, { size: 8.5, weight: 700, fill: C.faint, anchor: "end", ls: "1.6" }));
     out.push(text(W - PAD, 76, "№ " + (d.number || "—"), { size: 13, weight: 600, fill: C.ink, anchor: "end" }));
     out.push(text(W - PAD, 92, d.date || "", { size: 9.5, fill: C.mute, anchor: "end" }));
 
@@ -176,9 +252,12 @@
     Y += 20;
     var swatch = d.materialColor || C.fil;
     out.push(rect(PAD, Y - 8, 9, 9, { r: 2, fill: swatch, stroke: "rgba(0,0,0,.12)", sw: 0.5 }));
-    out.push(text(PAD + 16, Y, d.materialLine || "материал не выбран", { size: 10.5, fill: C.mute }));
+    // заказчику — только тип материала, без закупочной цены за килограмм
+    out.push(text(PAD + 16, Y, isCustomer ? (d.materialName || "материал") : (d.materialLine || "материал не выбран"), {
+      size: 10.5, fill: C.mute
+    }));
 
-    if (d.customer) {
+    if (d.customer && !isSelf) {
       out.push(text(W - PAD, Y, "Заказчик: " + d.customer, { size: 10, fill: C.mute, anchor: "end" }));
     }
 
@@ -210,19 +289,19 @@
     Y += boxH + 34;
 
     /* ---- таблица ---- */
-    out.push(label("СОСТАВ СТОИМОСТИ", Y));
+    out.push(label(isCustomer ? "СТОИМОСТЬ РАБОТ" : "СОСТАВ СТОИМОСТИ", Y));
     Y += 12;
 
     var colQty = PAD + CW * 0.56;
     var colSum = W - PAD;
 
     out.push(text(PAD, Y + 8, "СТАТЬЯ", { size: 8, weight: 600, fill: C.faint, ls: "1" }));
-    out.push(text(colQty, Y + 8, "КОЛ-ВО", { size: 8, weight: 600, fill: C.faint, anchor: "end", ls: "1" }));
+    out.push(text(colQty, Y + 8, "ОБЪЁМ", { size: 8, weight: 600, fill: C.faint, anchor: "end", ls: "1" }));
     out.push(text(colSum, Y + 8, "СУММА", { size: 8, weight: 600, fill: C.faint, anchor: "end", ls: "1" }));
     Y += 16;
     out.push(line(PAD, Y, W - PAD, Y));
 
-    var items = rows(d);
+    var items = rows(d, V.key);
     var rowH = 27;
 
     items.forEach(function (it) {
@@ -255,15 +334,25 @@
       Y += 6;
     }
 
-    addRow("Себестоимость",
-      "материал · энергия · износ" + (c.labor > 0 ? " · работа" : ""),
-      c.subtotal, { bold: true });
+    if (isSelf) {
+      // внутренний расчёт: видно всё, включая маржу
+      addRow("Себестоимость",
+        "материал · энергия · износ" + (c.labor > 0 ? " · работа" : ""),
+        c.subtotal, { bold: true });
 
-    if (c.defect > 0) {
-      addRow("Резерв на брак", rub(d.defect, 1) + "% — возможные неудачные печати", c.defect, { plus: true });
-    }
-    if (c.profit > 0) {
-      addRow("Наценка", rub(d.profit, 1) + "% — ваша прибыль", c.profit, { plus: true });
+      if (c.defect > 0) {
+        addRow("Резерв на брак", rub(d.defect, 1) + "% — возможные неудачные печати", c.defect, { plus: true });
+      }
+      if (c.profit > 0) {
+        addRow("Наценка", rub(d.profit, 1) + "% — прибыль с заказа", c.profit, { plus: true });
+      }
+    } else if (V.key === "friend") {
+      // другу: только материал и запас, без разговоров о наценке
+      var friendExtra = V.total - c.direct;
+      if (friendExtra > 0.5) {
+        addRow("Запас на брак и расходники",
+          "неудачные печати, сопло, стол", friendExtra, { plus: true });
+      }
     }
 
     Y += 16;
@@ -271,111 +360,115 @@
     /* ---- итог ---- */
     var totalH = 84;
     out.push(rect(PAD, Y, CW, totalH, { r: 14, fill: C.accentSoft, stroke: C.accentLine, sw: 1.5 }));
-    out.push(text(PAD + 22, Y + 29, "ИТОГО К ОПЛАТЕ", { size: 9, weight: 700, fill: C.accent, ls: "1.6" }));
-    out.push(text(PAD + 22, Y + 55, c.qty > 1 ? c.qty + " деталей · " + rub(c.perPiece) + " ₽ за штуку" : "за одну деталь", {
-      size: 10, fill: "#047857"
-    }));
+    out.push(text(PAD + 22, Y + 29, V.totalLabel, { size: 9, weight: 700, fill: C.accent, ls: "1.6" }));
 
-    var totalStr = rub(c.total);
+    var totalSub = c.qty > 1
+      ? c.qty + " деталей · " + rub(V.total / c.qty) + " ₽ за штуку"
+      : "за одну деталь";
+    out.push(text(PAD + 22, Y + 55, totalSub, { size: 10, fill: "#047857" }));
+
+    var totalStr = rub(V.total);
     out.push(text(W - PAD - 34, Y + 54, totalStr, { size: 34, weight: 700, fill: C.accent, anchor: "end" }));
     out.push(text(W - PAD - 22, Y + 54, "₽", { size: 20, weight: 600, fill: C.accent, anchor: "end", opacity: 0.75 }));
 
     Y += totalH + 30;
 
-    /* ---- полоса состава ---- */
-    out.push(label("ИЗ ЧЕГО СЛОЖИЛАСЬ ЦЕНА", Y));
-    Y += 14;
+    /* ---- полоса состава и варианты цены — только для себя ---- */
+    if (isSelf) {
+      out.push(label("ИЗ ЧЕГО СЛОЖИЛАСЬ ЦЕНА", Y));
+      Y += 14;
 
-    var segs = [
-      { k: "fil", v: c.fil, c: C.fil },
-      { k: "kwh", v: c.kwh, c: C.el },
-      { k: "dep", v: c.dep, c: C.dep },
-      { k: "labor", v: c.labor, c: C.lab },
-      { k: "mach", v: c.mach, c: C.mach },
-      { k: "defect", v: c.defect, c: C.def },
-      { k: "profit", v: c.profit, c: C.prof }
-    ];
-    var total = c.total > 0 ? c.total : 1;
-    var barW = CW, barH = 12, acc = 0;
+      var segs = [
+        { k: "fil", v: c.fil, c: C.fil },
+        { k: "kwh", v: c.kwh, c: C.el },
+        { k: "dep", v: c.dep, c: C.dep },
+        { k: "labor", v: c.labor, c: C.lab },
+        { k: "mach", v: c.mach, c: C.mach },
+        { k: "defect", v: c.defect, c: C.def },
+        { k: "profit", v: c.profit, c: C.prof }
+      ];
+      var total = c.total > 0 ? c.total : 1;
+      var barW = CW, barH = 12, acc = 0;
 
-    out.push(rect(PAD, Y, barW, barH, { r: 6, fill: "#F1F5F9" }));
+      out.push(rect(PAD, Y, barW, barH, { r: 6, fill: "#F1F5F9" }));
 
-    var visible = segs.filter(function (s) { return s.v > 0.0001; });
-    visible.forEach(function (s, i) {
-      var w = s.v / total * barW;
-      var isFirst = i === 0, isLast = i === visible.length - 1;
-      out.push(
-        '<rect x="' + (PAD + acc) + '" y="' + Y + '" width="' + w.toFixed(2) + '" height="' + barH +
-        '" fill="' + s.c + '"' + (isFirst ? ' rx="6"' : "") + "/>"
-      );
-      acc += w;
-    });
-    // скругление правого края
-    out.push('<rect x="' + (PAD + barW - 6) + '" y="' + Y + '" width="6" height="' + barH + '" rx="6" fill="' +
-      (visible.length ? visible[visible.length - 1].c : "#F1F5F9") + '" clip-path="none"/>');
+      var visible = segs.filter(function (s) { return s.v > 0.0001; });
+      visible.forEach(function (s, i) {
+        var w = s.v / total * barW;
+        out.push(
+          '<rect x="' + (PAD + acc) + '" y="' + Y + '" width="' + w.toFixed(2) + '" height="' + barH +
+          '" fill="' + s.c + '"' + (i === 0 ? ' rx="6"' : "") + "/>"
+        );
+        acc += w;
+      });
+      out.push('<rect x="' + (PAD + barW - 6) + '" y="' + Y + '" width="6" height="' + barH + '" rx="6" fill="' +
+        (visible.length ? visible[visible.length - 1].c : "#F1F5F9") + '"/>');
 
-    Y += barH + 16;
+      Y += barH + 16;
 
-    /* легенда в две колонки */
-    var legendItems = [
-      { n: "Филамент", v: c.fil, c: C.fil },
-      { n: "Электричество", v: c.kwh, c: C.el },
-      { n: "Износ", v: c.dep, c: C.dep },
-      { n: "Работа", v: c.labor, c: C.lab },
-      { n: "Брак", v: c.defect, c: C.def },
-      { n: "Наценка", v: c.profit, c: C.prof }
-    ].filter(function (i) { return i.v > 0.0001; });
+      var legendItems = [
+        { n: "Филамент", v: c.fil, c: C.fil },
+        { n: "Электричество", v: c.kwh, c: C.el },
+        { n: "Износ", v: c.dep, c: C.dep },
+        { n: "Работа", v: c.labor, c: C.lab },
+        { n: "Брак", v: c.defect, c: C.def },
+        { n: "Наценка", v: c.profit, c: C.prof }
+      ].filter(function (i) { return i.v > 0.0001; });
 
-    var colW = CW / 2;
-    var legendRowH = 17;
-    legendItems.forEach(function (it, i) {
-      var col = i % 2, row = Math.floor(i / 2);
-      var x = PAD + col * colW;
-      var y = Y + row * legendRowH;
-      out.push(rect(x, y - 7, 8, 8, { r: 2, fill: it.c }));
-      out.push(text(x + 14, y, it.n, { size: 9.5, fill: C.body }));
-      out.push(text(x + colW - 56, y, rub(it.v / total * 100, 1) + "%", { size: 9, fill: C.faint, anchor: "end" }));
-      out.push(text(x + colW - 8, y, rub(it.v) + " ₽", { size: 9.5, weight: 600, fill: C.ink, anchor: "end" }));
-    });
+      var colW = CW / 2;
+      var legendRowH = 17;
+      legendItems.forEach(function (it, i) {
+        var col = i % 2, row = Math.floor(i / 2);
+        var x = PAD + col * colW;
+        var y = Y + row * legendRowH;
+        out.push(rect(x, y - 7, 8, 8, { r: 2, fill: it.c }));
+        out.push(text(x + 14, y, it.n, { size: 9.5, fill: C.body }));
+        out.push(text(x + colW - 56, y, rub(it.v / total * 100, 1) + "%", { size: 9, fill: C.faint, anchor: "end" }));
+        out.push(text(x + colW - 8, y, rub(it.v) + " ₽", { size: 9.5, weight: 600, fill: C.ink, anchor: "end" }));
+      });
 
-    Y += Math.ceil(legendItems.length / 2) * legendRowH + 26;
+      Y += Math.ceil(legendItems.length / 2) * legendRowH + 26;
 
-    /* ---- три цены ---- */
-    out.push(label("ВАРИАНТЫ ЦЕНЫ", Y));
-    Y += 14;
+      /* три цены — внутренняя информация */
+      out.push(label("ВАРИАНТЫ ЦЕНЫ", Y));
+      Y += 14;
 
-    var friendPrice = c.friend != null ? c.friend : c.direct * (1 + (d.defect || 0) / 100) * 1.3;
-    var selfPrice = c.self != null ? c.self : c.direct;
-    var variants = [
-      { n: "Для себя", v: selfPrice, d: "без оплаты своего труда" },
-      { n: "Друзьям", v: friendPrice, d: "труд в подарок, +30%" },
-      { n: "Заказчику", v: c.total, d: "с работой и наценкой", main: true }
-    ];
-    var vW = (CW - 24) / 3;
+      var variants = [
+        { n: "Для себя", v: c.self, d: "без оплаты труда" },
+        { n: "Друзьям", v: c.friend, d: "труд в подарок, +30%" },
+        { n: "Заказчику", v: c.total, d: "с работой и наценкой", main: true }
+      ];
+      var vW = (CW - 24) / 3;
 
-    variants.forEach(function (v, i) {
-      var x = PAD + i * (vW + 12);
-      out.push(rect(x, Y, vW, 66, {
-        r: 10,
-        fill: v.main ? C.accentSoft : "#FFFFFF",
-        stroke: v.main ? C.accentLine : C.line,
-        sw: v.main ? 1.5 : 1
-      }));
-      var col = v.main ? C.accent : C.ink;
-      out.push(text(x + 14, Y + 22, v.n, { size: 10, weight: 600, fill: v.main ? C.accent : C.mute }));
-      out.push(text(x + 14, Y + 45, rub(v.v, 2), { size: 16, weight: 700, fill: col }));
-      var vw = String(rub(v.v, 2)).length * 8.6;
-      out.push(text(x + 14 + vw + 4, Y + 45, "₽", { size: 10, fill: col, opacity: v.main ? 0.85 : 0.6 }));
-      out.push(text(x + 14, Y + 58, v.d, { size: 8.5, fill: C.faint }));
-    });
+      variants.forEach(function (v, i) {
+        var x = PAD + i * (vW + 12);
+        out.push(rect(x, Y, vW, 66, {
+          r: 10,
+          fill: v.main ? C.accentSoft : "#FFFFFF",
+          stroke: v.main ? C.accentLine : C.line,
+          sw: v.main ? 1.5 : 1
+        }));
+        var col = v.main ? C.accent : C.ink;
+        out.push(text(x + 14, Y + 22, v.n, { size: 10, weight: 600, fill: v.main ? C.accent : C.mute }));
+        out.push(text(x + 14, Y + 45, rub(v.v, 2), { size: 16, weight: 700, fill: col }));
+        var vw = String(rub(v.v, 2)).length * 8.6;
+        out.push(text(x + 14 + vw + 4, Y + 45, "₽", { size: 10, fill: col, opacity: v.main ? 0.85 : 0.6 }));
+        out.push(text(x + 14, Y + 58, v.d, { size: 8.5, fill: C.faint }));
+      });
 
-    Y += 66 + 26;
+      Y += 66 + 26;
+    }
 
     /* ---- примечания ---- */
-    if (d.notes) {
+    var notes = d.notes;
+    if (V.note) {
+      notes = notes ? notes + " " + V.note : V.note;
+    }
+
+    if (notes) {
       out.push(label("ПРИМЕЧАНИЕ", Y));
       Y += 16;
-      wrapText(d.notes, CW, { size: 9.5, fill: C.body, lineH: 14 }).forEach(function (ln) {
+      wrapText(notes, CW, { size: 9.5, fill: C.body, lineH: 14 }).forEach(function (ln) {
         out.push(text(PAD, Y, ln, { size: 9.5, fill: C.body }));
         Y += 14;
       });
@@ -388,7 +481,7 @@
     var footLines = [];
     if (d.validUntil) footLines.push("Смета действительна до " + d.validUntil);
     if (d.contact) footLines.push(d.contact);
-    footLines.push("Рассчитано в PrintCost · Bambu Lab A1");
+    if (!isCustomer) footLines.push("Рассчитано в PrintCost · Bambu Lab A1");
 
     out.push(text(PAD, footY + 20, footLines[0] || "", { size: 9, fill: C.mute }));
     out.push(text(PAD, footY + 36, footLines[1] || "", { size: 9, fill: C.mute }));
@@ -484,26 +577,43 @@
 
   function exportCSV(d, name) {
     var c = d.calc;
+    var V = variantInfo(d);
+    var isSelf = V.key === "self";
+    var isCustomer = V.key === "customer";
     var L = [];
-    L.push(["Смета", d.number, d.date].map(csvEscape).join(";"));
+
+    L.push([isCustomer ? "Коммерческое предложение" : "Смета", d.number, d.date].map(csvEscape).join(";"));
     L.push(["Изделие", d.title].map(csvEscape).join(";"));
     L.push(["Материал", d.materialLine].map(csvEscape).join(";"));
+    if (d.customer && !isSelf) L.push(["Заказчик", d.customer].map(csvEscape).join(";"));
     L.push("");
-    L.push(["Статья", "Количество", "Сумма, руб"].map(csvEscape).join(";"));
+    L.push(["Статья", "Объём", "Сумма, руб"].map(csvEscape).join(";"));
 
-    rows(d).forEach(function (it) {
+    rows(d, V.key).forEach(function (it) {
       L.push([it.name, it.qty, it.sum.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
     });
 
     L.push("");
-    L.push(["Себестоимость", "", c.subtotal.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    if (c.defect) L.push(["Резерв на брак", d.defect + "%", c.defect.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    if (c.profit) L.push(["Наценка", d.profit + "%", c.profit.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    L.push(["ИТОГО", "", c.total.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    L.push("");
-    L.push(["Для себя", "", c.self.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    L.push(["Друзьям", "", c.friend.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
-    L.push(["Заказчику", "", c.total.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+
+    if (isSelf) {
+      L.push(["Себестоимость", "", c.subtotal.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+      if (c.defect) L.push(["Резерв на брак", d.defect + "%", c.defect.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+      if (c.profit) L.push(["Наценка", d.profit + "%", c.profit.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+    }
+    if (V.key === "friend") {
+      var extra = V.total - c.direct;
+      if (extra > 0.5) L.push(["Запас на брак и расходники", "", extra.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+    }
+
+    L.push([V.totalLabel, "", V.total.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+
+    // внутренние варианты цены — только в документе для себя
+    if (isSelf) {
+      L.push("");
+      L.push(["Для себя", "", c.self.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+      L.push(["Друзьям", "", c.friend.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+      L.push(["Заказчику", "", c.total.toFixed(2).replace(".", ",")].map(csvEscape).join(";"));
+    }
 
     // BOM, чтобы Excel не ломал кириллицу
     download(name + ".csv", "\uFEFF" + L.join("\r\n"), "text/csv;charset=utf-8");

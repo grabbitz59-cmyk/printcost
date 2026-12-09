@@ -39,7 +39,23 @@
     contact: "",
     number: "",
     valid: "",
-    notes: ""
+    notes: "",
+    audience: "customer"
+  };
+
+  var AUDIENCE = {
+    self: {
+      hint: "внутренний расчёт — видны все затраты и наценка",
+      badge: "ВНУТРЕННИЙ РАСЧЁТ"
+    },
+    friend: {
+      hint: "для друга — по себестоимости, без оплаты вашего труда",
+      badge: "РАСЧЁТ ДЛЯ ДРУГА"
+    },
+    customer: {
+      hint: "для заказчика — только его цена и состав работ",
+      badge: "КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ"
+    }
   };
 
   var SEGMENTS = [
@@ -360,6 +376,7 @@
 
     if (name === "estimate") {
       syncDocInputs();
+      syncAudience();
       renderPreview();
     }
     if (name === "materials") {
@@ -574,9 +591,12 @@
   function estimateData() {
     var m = activeMaterial();
     var r = compute();
+    var variant = doc.audience || "customer";
     var d = {
-      shopName: doc.shop || "PrintCost",
-      shopTagline: "Расчёт стоимости 3D-печати",
+      variant: variant,
+      // заказчику не подставляем бренд инструмента — только его мастерская
+      shopName: doc.shop || (variant === "customer" ? "" : "PrintCost"),
+      shopTagline: doc.shop ? "Расчёт стоимости 3D-печати" : (variant === "customer" ? "" : "Расчёт стоимости 3D-печати"),
       number: doc.number || "—",
       date: today(),
       title: doc.title || "Деталь без названия",
@@ -597,6 +617,30 @@
       calc: r
     };
     return d;
+  }
+
+  /* ---------- адресат сметы ---------- */
+
+  function setAudience(name, silent) {
+    if (name !== "self" && name !== "friend" && name !== "customer") name = "customer";
+    doc.audience = name;
+    saveDoc();
+    syncAudience();
+    if (!silent) {
+      schedulePreview();
+      toast("Смета: " + AUDIENCE[name].hint);
+    }
+  }
+
+  function syncAudience() {
+    var cur = doc.audience || "customer";
+    qsa("[data-audience]").forEach(function (b) {
+      var on = b.getAttribute("data-audience") === cur;
+      b.setAttribute("aria-checked", String(on));
+      b.classList.toggle("is-on", on);
+    });
+    var hint = $("audienceHint");
+    if (hint) hint.textContent = AUDIENCE[cur].hint;
   }
 
   var previewTimer = null;
@@ -789,6 +833,7 @@
     saveDoc();
     syncInputs();
     syncDocInputs();
+    syncAudience();
     renderCalc();
     renderMaterials();
     if (view === "estimate") renderPreview();
@@ -818,6 +863,7 @@
 
     syncInputs();
     syncDocInputs();
+    syncAudience();
 
     renderCalc();
     renderMaterials();
@@ -848,6 +894,10 @@
 
     qsa("[data-export]").forEach(function (btn) {
       btn.addEventListener("click", function () { doExport(btn.getAttribute("data-export")); });
+    });
+
+    qsa("[data-audience]").forEach(function (btn) {
+      btn.addEventListener("click", function () { setAudience(btn.getAttribute("data-audience")); });
     });
 
     document.addEventListener("keydown", function (e) {
@@ -897,3 +947,4 @@
     boot();
   }
 })();
+

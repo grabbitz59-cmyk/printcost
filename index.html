@@ -373,8 +373,40 @@
   <section class="view" id="view-estimate" data-view="estimate" hidden>
     <div class="hero">
       <h1>Смета</h1>
-      <p>Готовый документ для клиента. Заполните шапку и скачайте в нужном формате.</p>
+      <p>Выберите, для кого документ. Заказчик увидит только свою цену — без себестоимости и цен для друзей.</p>
     </div>
+
+    <section class="card audience-card">
+      <div class="card__head">
+        <h2>Кому</h2>
+        <span class="card__meta" id="audienceHint">документ для заказчика</span>
+      </div>
+      <div class="audience" role="radiogroup" aria-label="Для кого смета">
+        <button class="aud" type="button" role="radio" aria-checked="false" data-audience="self">
+          <span class="aud__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
+          <span class="aud__name">Себе</span>
+          <span class="aud__desc">полная структура затрат</span>
+        </button>
+
+        <button class="aud" type="button" role="radio" aria-checked="false" data-audience="friend">
+          <span class="aud__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          <span class="aud__name">Другу</span>
+          <span class="aud__desc">по себестоимости, труд в подарок</span>
+        </button>
+
+        <button class="aud" type="button" role="radio" aria-checked="true" data-audience="customer">
+          <span class="aud__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18l-2 9H5z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg>
+          </span>
+          <span class="aud__name">Заказчику</span>
+          <span class="aud__desc">только его цена и работы</span>
+        </button>
+      </div>
+    </section>
 
     <div class="layout layout--est">
       <div class="col">

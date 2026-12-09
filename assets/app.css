@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    PrintCost — стили
    ============================================================ */
 
@@ -704,6 +704,53 @@ h1, h2, h3 { margin: 0; }
 }
 .swatch--reset:hover { background: rgba(255, 255, 255, .06); color: var(--fg); }
 
+/* ============ адресат сметы ============ */
+.audience-card { padding-bottom: 18px; }
+
+.audience {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.aud {
+  appearance: none;
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line2);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .02);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s, border-color .16s, transform .12s;
+}
+.aud:hover { background: rgba(255, 255, 255, .055); border-color: rgba(255, 255, 255, .24); }
+.aud:active { transform: translateY(1px); }
+.aud:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.aud.is-on {
+  border-color: rgba(34, 197, 94, .55);
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, .18);
+}
+.aud__ico {
+  width: 30px; height: 30px;
+  display: grid; place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .06);
+  color: var(--dim);
+  margin-bottom: 2px;
+}
+.aud__ico svg { width: 17px; height: 17px; }
+.aud.is-on .aud__ico { background: rgba(34, 197, 94, .16); color: var(--accent); }
+
+.aud__name { font-size: 14.5px; font-weight: 600; }
+.aud.is-on .aud__name { color: var(--accent); }
+.aud__desc { font-size: 11.5px; color: var(--mute); line-height: 1.35; }
+
 /* ============ диалог ============ */
 .dlg {
   border: 1px solid var(--line2);
@@ -843,6 +890,11 @@ h1, h2, h3 { margin: 0; }
 
   .export { grid-template-columns: 1fr; }
   .mats { grid-template-columns: 1fr; }
+  .audience { grid-template-columns: 1fr; }
+  .aud { padding: 12px 14px; grid-template-columns: 30px 1fr; align-items: center; column-gap: 12px; }
+  .aud__ico { margin-bottom: 0; grid-row: span 2; }
+  .aud__name { align-self: end; }
+  .aud__desc { align-self: start; }
   .dlg__grid { grid-template-columns: 1fr; }
   .dlg__grid .field:first-child { grid-column: auto; }
   .dlg form { padding: 18px; }
@@ -885,6 +937,7 @@ h1, h2, h3 { margin: 0; }
   .mobile-total .mt-val { font-size: 19px; }
   .chip { flex: 1 1 100%; }
   .matcard__actions { grid-template-columns: 1fr; }
+  .aud { column-gap: 10px; padding: 11px 12px; }
   .legend .pct { display: none; }
 
   /* четыре вкладки должны влезать без прокрутки на 320px */
@@ -930,5 +983,6 @@ body:not([data-view="calc"]) .mobile-total { display: none; }
     height: 297mm;
   }
 }
+
 
 
